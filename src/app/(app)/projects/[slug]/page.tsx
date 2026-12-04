@@ -14,8 +14,9 @@ export default async function ProjectDetailPage({ params }: Props) {
   const project = await getProject(params.slug);
   if (!project) notFound();
 
-  const activeKeys = project.apiKeys.filter((k) => !k.revokedAt);
-  const revokedKeys = project.apiKeys.filter((k) => k.revokedAt);
+  const now = new Date();
+  const activeKeys = project.apiKeys.filter((k) => !k.revokedAt && (!k.expiresAt || k.expiresAt > now));
+  const inactiveKeys = project.apiKeys.filter((k) => k.revokedAt || (k.expiresAt && k.expiresAt <= now));
 
   return (
     <div className="space-y-6">
@@ -27,7 +28,7 @@ export default async function ProjectDetailPage({ params }: Props) {
           )}
         </div>
         <Link
-          href="/"
+          href="/dashboard"
           className="rounded-lg border px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
         >
           Back to Dashboard
@@ -45,8 +46,8 @@ export default async function ProjectDetailPage({ params }: Props) {
           <p className="mt-1 text-2xl font-bold text-green-600">{activeKeys.length}</p>
         </div>
         <div className="rounded-lg border bg-white p-4">
-          <p className="text-xs font-medium text-gray-500">Revoked</p>
-          <p className="mt-1 text-2xl font-bold text-red-600">{revokedKeys.length}</p>
+          <p className="text-xs font-medium text-gray-500">Inactive</p>
+          <p className="mt-1 text-2xl font-bold text-red-600">{inactiveKeys.length}</p>
         </div>
       </div>
 
@@ -84,20 +85,20 @@ export default async function ProjectDetailPage({ params }: Props) {
       </div>
 
       {/* Revoked keys */}
-      {revokedKeys.length > 0 && (
+      {inactiveKeys.length > 0 && (
         <div className="rounded-lg border bg-white">
           <div className="border-b px-4 py-3">
-            <h2 className="font-semibold text-gray-500">Revoked Keys</h2>
+            <h2 className="font-semibold text-gray-500">Inactive Keys</h2>
           </div>
           <div className="divide-y">
-            {revokedKeys.map((key) => (
+            {inactiveKeys.map((key) => (
               <div key={key.id} className="flex items-center justify-between px-4 py-3 opacity-50">
                 <div>
                   <p className="font-medium text-gray-700 line-through">{key.name}</p>
                   <p className="mt-0.5 font-mono text-xs text-gray-400">{maskKey(key.prefix)}</p>
                 </div>
                 <p className="text-xs text-gray-400">
-                  Revoked {key.revokedAt ? new Date(key.revokedAt).toLocaleDateString() : ''}
+                  {key.revokedAt ? 'Revoked' : 'Expired'}
                 </p>
               </div>
             ))}
@@ -106,7 +107,7 @@ export default async function ProjectDetailPage({ params }: Props) {
       )}
 
       {/* Create key */}
-      <KeyManager projectId={project.id} projectSlug={project.slug} />
+      <KeyManager projectId={project.id} />
     </div>
   );
 }

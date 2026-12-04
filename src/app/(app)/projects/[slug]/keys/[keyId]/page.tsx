@@ -1,7 +1,6 @@
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { getApiKeyUsage, simulateUsage, revokeApiKey } from '@/lib/actions';
-import { prisma } from '@/lib/db';
+import { getApiKeyUsage } from '@/lib/actions';
 import { maskKey } from '@/lib/keys';
 import UsageActions from './usage-actions';
 
@@ -13,20 +12,17 @@ interface Props {
 }
 
 export default async function KeyUsagePage({ params, searchParams }: Props) {
-  const apiKey = await prisma.apiKey.findUnique({
-    where: { id: params.keyId },
-    include: { project: true },
-  });
-  if (!apiKey) notFound();
+  const requestedPage = Number(searchParams.page);
+  const page = Number.isInteger(requestedPage) && requestedPage >= 1 && requestedPage <= 1_000_000
+    ? requestedPage : 1;
+  const usage = await getApiKeyUsage(params.slug, params.keyId, page);
+  if (!usage) notFound();
 
-  const page = Math.max(1, parseInt(searchParams.page ?? '1') || 1);
-  const { logs, total, totalPages } = await getApiKeyUsage(apiKey.id, page, 50);
+  const { apiKey, logs, total, totalPages, successCount, errorCount, avgLatency } = usage;
+  const canSimulate = process.env.NODE_ENV === 'development'
+    && (!apiKey.expiresAt || apiKey.expiresAt > new Date());
 
-  const successCount = logs.filter((l) => l.status >= 200 && l.status < 400).length;
-  const errorCount = logs.filter((l) => l.status >= 400).length;
-  const avgLatency = logs.length > 0
-    ? Math.round(logs.reduce((sum, l) => sum + l.latency, 0) / logs.length)
-    : 0;
+  const status = apiKey.revokedAt ? 'Revoked' : apiKey.expiresAt && apiKey.expiresAt <= new Date() ? 'Expired' : 'Active';
 
   return (
     <div className="space-y-6">
@@ -47,8 +43,8 @@ export default async function KeyUsagePage({ params, searchParams }: Props) {
       <div className="grid grid-cols-4 gap-4">
         <div className="rounded-lg border bg-white p-4">
           <p className="text-xs font-medium text-gray-500">Status</p>
-          <p className={`mt-1 font-semibold ${apiKey.revokedAt ? 'text-red-600' : 'text-green-600'}`}>
-            {apiKey.revokedAt ? 'Revoked' : 'Active'}
+          <p className={`mt-1 font-semibold ${status === 'Active' ? 'text-green-600' : 'text-red-600'}`}>
+            {status}
           </p>
         </div>
         <div className="rounded-lg border bg-white p-4">
@@ -68,7 +64,7 @@ export default async function KeyUsagePage({ params, searchParams }: Props) {
       </div>
 
       {/* Actions */}
-      <UsageActions apiKeyId={apiKey.id} projectSlug={params.slug} revoked={!!apiKey.revokedAt} />
+      <UsageActions apiKeyId={apiKey.id} projectSlug={params.slug} revoked={!!apiKey.revokedAt} canSimulate={canSimulate} />
 
       {/* Usage logs */}
       <div className="rounded-lg border bg-white">
@@ -83,7 +79,7 @@ export default async function KeyUsagePage({ params, searchParams }: Props) {
           )}
         </div>
         {logs.length === 0 ? (
-          <div className="p-8 text-center text-sm text-gray-500">No usage recorded. Simulate some requests below.</div>
+          <div className="p-8 text-center text-sm text-gray-500">No usage recorded.</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -93,7 +89,6 @@ export default async function KeyUsagePage({ params, searchParams }: Props) {
                   <th className="px-4 py-3 font-medium text-gray-500">Endpoint</th>
                   <th className="px-4 py-3 font-medium text-gray-500">Status</th>
                   <th className="px-4 py-3 font-medium text-gray-500">Latency</th>
-                  <th className="px-4 py-3 font-medium text-gray-500">IP</th>
                   <th className="px-4 py-3 font-medium text-gray-500">Time</th>
                 </tr>
               </thead>
@@ -112,7 +107,6 @@ export default async function KeyUsagePage({ params, searchParams }: Props) {
                       </span>
                     </td>
                     <td className="px-4 py-2 text-xs text-gray-500">{log.latency}ms</td>
-                    <td className="px-4 py-2 font-mono text-xs text-gray-400">{log.ip}</td>
                     <td className="px-4 py-2 text-xs text-gray-400">
                       {new Date(log.createdAt).toLocaleTimeString()}
                     </td>

@@ -1,47 +1,50 @@
-// NOTE: Run `pnpm install` after adding next-auth and @auth/prisma-adapter to package.json
-import NextAuth from 'next-auth';
 import { PrismaAdapter } from '@auth/prisma-adapter';
+import { getServerSession, type NextAuthOptions } from 'next-auth';
+import type { AdapterAccount } from 'next-auth/adapters';
 import GitHub from 'next-auth/providers/github';
-import Credentials from 'next-auth/providers/credentials';
-import { db } from './db';
-import { z } from 'zod';
+import { redirect } from 'next/navigation';
+import { prisma } from './db';
+import { logger } from './logger';
 
-export const { handlers, auth, signIn, signOut } = NextAuth({
-  adapter: PrismaAdapter(db),
-  providers: [
-    GitHub({
+export const githubEnabled = Boolean(
+  process.env.GITHUB_CLIENT_ID?.trim() && process.env.GITHUB_CLIENT_SECRET?.trim(),
+);
+
+export const authOptions: NextAuthOptions = {
+  adapter: {
+    ...PrismaAdapter(prisma),
+    async linkAccount({ userId, type, provider, providerAccountId }: AdapterAccount) {
+      // GitHub is used for identity only. No provider tokens are needed after login.
+      await prisma.account.create({
+        data: { userId, type, provider, providerAccountId },
+        select: { id: true },
+      });
+    },
+  },
+  secret: process.env.NEXTAUTH_SECRET,
+  providers: githubEnabled
+    ? [GitHub({
       clientId: process.env.GITHUB_CLIENT_ID!,
       clientSecret: process.env.GITHUB_CLIENT_SECRET!,
-    }),
-    Credentials({
-      credentials: {
-        email: { label: 'Email', type: 'email' },
-        password: { label: 'Password', type: 'password' },
-      },
-      async authorize(credentials) {
-        const parsed = z
-          .object({
-            email: z.string().email(),
-            password: z.string().min(8),
-          })
-          .safeParse(credentials);
-
-        if (!parsed.success) return null;
-
-        // In production, look up the user and verify their hashed password.
-        // For now, return null to enforce OAuth-only sign-in.
-        return null;
-      },
-    }),
-  ],
+    })]
+    : [],
   session: { strategy: 'database' },
-  pages: {
-    signIn: '/login',
-  },
+  pages: { signIn: '/login', error: '/login' },
   callbacks: {
     session({ session, user }) {
       if (session.user) session.user.id = user.id;
       return session;
     },
   },
-});
+  logger: {
+    error: () => logger.error('Authentication request failed'),
+    warn: () => logger.warn('Authentication configuration warning'),
+    debug: () => {},
+  },
+};
+
+export async function requireUserId() {
+  const session = await getServerSession(authOptions);
+  if (!session?.user?.id) redirect('/login');
+  return session.user.id;
+}

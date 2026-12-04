@@ -1,241 +1,217 @@
 'use server';
 
+import { randomBytes } from 'node:crypto';
+import { revalidatePath } from 'next/cache';
+import { z } from 'zod';
+import { requireUserId } from './auth';
 import { prisma } from './db';
 import { generateApiKey } from './keys';
-import { revalidatePath } from 'next/cache';
-import { auth } from './auth';
 import { logger } from './logger';
 
-// ──────────────────────────────────────────────
-// Projects
-// ──────────────────────────────────────────────
+const idSchema = z.string().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/);
+const slugSchema = z.string().min(1).max(128).regex(/^[a-z0-9-]+$/);
+const projectSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  description: z.string().trim().max(1000).default(''),
+});
+const keySchema = z.object({
+  projectId: idSchema,
+  name: z.string().trim().min(1).max(100),
+  scopes: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
+  rateLimit: z.number().int().min(1).max(2_147_483_647).default(1000),
+  expiresAt: z.union([
+    z.literal(''),
+    z.iso.datetime({ offset: true }).refine((date) => Date.parse(date) > Date.now()),
+  ]).optional(),
+});
 
-export async function createProject(data: { name: string; description?: string }) {
+function validate<T>(schema: z.ZodType<T>, value: unknown) {
+  const result = schema.safeParse(value);
+  if (!result.success) throw new Error('Invalid input');
+  return result.data;
+}
+
+async function query<T>(operation: string, run: () => Promise<T>) {
   try {
-    const session = await auth();
-    if (!session?.user?.id) throw new Error('Unauthorized');
-
-    const slug = data.name
-      .toLowerCase()
-      .replace(/[^\w\s-]/g, '')
-      .replace(/[\s_]+/g, '-')
-      .replace(/-+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      + '-' + Math.random().toString(36).slice(2, 7);
-
-    const project = await prisma.project.create({
-      data: { name: data.name, description: data.description ?? '', slug, userId: session.user.id },
-    });
-
-    revalidatePath('/');
-    return project;
-  } catch (err) {
-    logger.error('Failed in createProject', { error: err instanceof Error ? err.message : 'Unknown error' });
-    throw new Error(err instanceof Error ? err.message : 'Operation failed');
+    return await run();
+  } catch {
+    logger.error('Database operation failed', { operation });
+    throw new Error('Operation failed');
   }
+}
+
+export async function createProject(data: z.input<typeof projectSchema>) {
+  const userId = await requireUserId();
+  const { name, description } = validate(projectSchema, data);
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const slug = `${base || 'project'}-${randomBytes(6).toString('hex')}`;
+
+  const project = await query('createProject', () => prisma.project.create({
+    data: { name, description, slug, userId },
+    select: { slug: true },
+  }));
+  revalidatePath('/dashboard');
+  return project;
 }
 
 export async function getProject(slug: string) {
-  try {
-    return prisma.project.findUnique({
-      where: { slug },
-      include: {
-        apiKeys: { orderBy: { createdAt: 'desc' } },
-        _count: { select: { apiKeys: true } },
+  const userId = await requireUserId();
+  if (!slugSchema.safeParse(slug).success) return null;
+
+  return query('getProject', () => prisma.project.findUnique({
+    where: { slug, userId },
+    include: {
+      apiKeys: {
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true, name: true, prefix: true, rateLimit: true,
+          lastUsedAt: true, revokedAt: true, expiresAt: true,
+        },
       },
-    });
-  } catch (err) {
-    logger.error('Failed in getProject', { error: err instanceof Error ? err.message : 'Unknown error' });
-    throw new Error(err instanceof Error ? err.message : 'Operation failed');
-  }
+      _count: { select: { apiKeys: true } },
+    },
+  }));
 }
 
 export async function listProjects() {
-  try {
-    const session = await auth().catch(() => null);
-    if (!session?.user?.id) return [];
-
-    return prisma.project.findMany({
-      where: { userId: session.user.id },
-      orderBy: { updatedAt: 'desc' },
-      include: {
-        _count: { select: { apiKeys: true } },
-      },
-    });
-  } catch (err) {
-    logger.error('Failed in listProjects', { error: err instanceof Error ? err.message : 'Unknown error' });
-    return [];
-  }
+  const userId = await requireUserId();
+  return query('listProjects', () => prisma.project.findMany({
+    where: { userId },
+    orderBy: { updatedAt: 'desc' },
+    include: { _count: { select: { apiKeys: true } } },
+  }));
 }
 
 export async function deleteProject(id: string) {
-  try {
-    await prisma.project.delete({ where: { id } });
-    revalidatePath('/');
-  } catch (err) {
-    logger.error('Failed in deleteProject', { error: err instanceof Error ? err.message : 'Unknown error' });
-    throw new Error(err instanceof Error ? err.message : 'Operation failed');
-  }
+  const userId = await requireUserId();
+  validate(idSchema, id);
+  const { count } = await query('deleteProject', () => prisma.project.deleteMany({ where: { id, userId } }));
+  if (!count) throw new Error('Project not found');
+  revalidatePath('/dashboard');
 }
 
-// ──────────────────────────────────────────────
-// API Keys
-// ──────────────────────────────────────────────
-
-export async function createApiKey(data: {
-  projectId: string;
-  name: string;
-  scopes?: string[];
-  rateLimit?: number;
-  expiresAt?: string;
-}) {
-  try {
-    // Validate name
-    const trimmedName = (data.name ?? '').trim();
-    if (!trimmedName) {
-      throw new Error('Key name is required.');
-    }
-    if (trimmedName.length > 100) {
-      throw new Error('Key name must be 100 characters or fewer.');
-    }
-
-    // Validate rateLimit
-    const rateLimit = data.rateLimit ?? 1000;
-    if (!Number.isInteger(rateLimit) || rateLimit <= 0) {
-      throw new Error('Rate limit must be a positive integer.');
-    }
-
-    // Validate expiresAt
-    if (data.expiresAt !== undefined && data.expiresAt !== '') {
-      const expiry = new Date(data.expiresAt);
-      if (isNaN(expiry.getTime())) {
-        throw new Error('Expiry date is not a valid date.');
-      }
-      if (expiry <= new Date()) {
-        throw new Error('Expiry date must be in the future.');
-      }
-    }
-
-    const { key, prefix, hash } = generateApiKey();
-
-    const apiKey = await prisma.apiKey.create({
+export async function createApiKey(data: z.input<typeof keySchema>) {
+  const userId = await requireUserId();
+  const { projectId, name, scopes, rateLimit, expiresAt } = validate(keySchema, data);
+  const { key, prefix, hash } = generateApiKey();
+  const created = await query('createApiKey', () => prisma.$transaction(async (tx) => {
+    const project = await tx.project.findUnique({ where: { id: projectId, userId }, select: { id: true } });
+    if (!project) return false;
+    // Project ownership has no transfer operation. The foreign key guards concurrent deletion.
+    await tx.apiKey.create({
       data: {
-        projectId: data.projectId,
-        name: trimmedName,
-        prefix,
-        hash,
-        scopes: data.scopes ? JSON.stringify(data.scopes) : '',
-        rateLimit,
-        expiresAt: data.expiresAt ? new Date(data.expiresAt) : null,
+        projectId: project.id, name, prefix, hash, rateLimit,
+        scopes: scopes ? JSON.stringify(scopes) : '',
+        expiresAt: expiresAt ? new Date(expiresAt) : null,
       },
+      select: { id: true },
     });
-
-    revalidatePath('/');
-    // Return the full key only once at creation time
-    return { ...apiKey, fullKey: key };
-  } catch (err) {
-    logger.error('Failed in createApiKey', { error: err instanceof Error ? err.message : 'Unknown error' });
-    throw new Error(err instanceof Error ? err.message : 'Operation failed');
-  }
+    return true;
+  }));
+  if (!created) throw new Error('Project not found');
+  revalidatePath('/dashboard');
+  return { fullKey: key };
 }
 
 export async function revokeApiKey(id: string) {
-  try {
-    await prisma.apiKey.update({
-      where: { id },
-      data: { revokedAt: new Date() },
-    });
-    revalidatePath('/');
-  } catch (err) {
-    logger.error('Failed in revokeApiKey', { error: err instanceof Error ? err.message : 'Unknown error' });
-    throw new Error(err instanceof Error ? err.message : 'Operation failed');
-  }
+  const userId = await requireUserId();
+  validate(idSchema, id);
+  const { count } = await query('revokeApiKey', () => prisma.apiKey.updateMany({
+    where: { id, project: { userId }, revokedAt: null },
+    data: { revokedAt: new Date() },
+  }));
+  if (!count) throw new Error('Active key not found');
+  revalidatePath('/dashboard');
 }
 
 export async function deleteApiKey(id: string) {
-  try {
-    await prisma.apiKey.delete({ where: { id } });
-    revalidatePath('/');
-  } catch (err) {
-    logger.error('Failed in deleteApiKey', { error: err instanceof Error ? err.message : 'Unknown error' });
-    throw new Error(err instanceof Error ? err.message : 'Operation failed');
-  }
+  const userId = await requireUserId();
+  validate(idSchema, id);
+  const { count } = await query('deleteApiKey', () => prisma.apiKey.deleteMany({
+    where: { id, project: { userId } },
+  }));
+  if (!count) throw new Error('Key not found');
+  revalidatePath('/dashboard');
 }
 
-export async function getApiKeyUsage(
-  apiKeyId: string,
-  page: number = 1,
-  pageSize: number = 50,
-) {
-  try {
-    const skip = (page - 1) * pageSize;
-    const [logs, total] = await Promise.all([
+export async function getApiKeyUsage(slug: string, apiKeyId: string, page = 1) {
+  const userId = await requireUserId();
+  if (!slugSchema.safeParse(slug).success || !idSchema.safeParse(apiKeyId).success) return null;
+  validate(z.number().int().min(1).max(1_000_000), page);
+
+  const pageSize = 50;
+  return query('getApiKeyUsage', async () => {
+    const project = { userId, slug };
+    const apiKey = await prisma.apiKey.findUnique({
+      where: { id: apiKeyId, project },
+      select: { id: true, name: true, prefix: true, revokedAt: true, expiresAt: true },
+    });
+    if (!apiKey) return null;
+
+    const where = { apiKeyId, apiKey: { project } };
+    const [logs, { _count, _avg }, successCount, errorCount] = await Promise.all([
       prisma.usageLog.findMany({
-        where: { apiKeyId },
-        orderBy: { createdAt: 'desc' },
-        skip,
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * pageSize,
         take: pageSize,
+        select: { id: true, endpoint: true, method: true, status: true, latency: true, createdAt: true },
       }),
-      prisma.usageLog.count({ where: { apiKeyId } }),
+      prisma.usageLog.aggregate({ where, _count: true, _avg: { latency: true } }),
+      prisma.usageLog.count({ where: { ...where, status: { gte: 200, lt: 400 } } }),
+      prisma.usageLog.count({ where: { ...where, status: { gte: 400 } } }),
     ]);
-
-    const totalPages = Math.ceil(total / pageSize);
-    return { logs, total, page, pageSize, totalPages };
-  } catch (err) {
-    logger.error('Failed in getApiKeyUsage', { error: err instanceof Error ? err.message : 'Unknown error' });
-    throw new Error(err instanceof Error ? err.message : 'Operation failed');
-  }
+    return {
+      apiKey, logs, total: _count, page, totalPages: Math.ceil(_count / pageSize),
+      successCount, errorCount, avgLatency: Math.round(_avg.latency ?? 0),
+    };
+  });
 }
-
-// ──────────────────────────────────────────────
-// Usage Simulation
-// ──────────────────────────────────────────────
 
 export async function simulateUsage(apiKeyId: string) {
-  try {
-    const endpoints = ['/api/users', '/api/posts', '/api/data', '/api/search', '/api/auth'];
-    const methods = ['GET', 'POST', 'PUT', 'DELETE'];
-    const statuses = [200, 200, 200, 200, 201, 400, 401, 404, 500];
+  const userId = await requireUserId();
+  if (process.env.NODE_ENV !== 'development') throw new Error('Usage simulation is disabled');
+  validate(idSchema, apiKeyId);
 
-    const logs = Array.from({ length: 5 + Math.floor(Math.random() * 15) }, () => ({
-      apiKeyId,
-      endpoint: endpoints[Math.floor(Math.random() * endpoints.length)],
-      method: methods[Math.floor(Math.random() * methods.length)],
-      status: statuses[Math.floor(Math.random() * statuses.length)],
-      latency: Math.floor(Math.random() * 500) + 10,
-      ip: `192.168.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`,
-    }));
+  const now = new Date();
+  const endpoints = ['/api/users', '/api/posts', '/api/data', '/api/search', '/api/auth'];
+  const methods = ['GET', 'POST', 'PUT', 'DELETE'];
+  const statuses = [200, 200, 200, 200, 201, 400, 401, 404, 500];
+  const logs = Array.from({ length: 5 + Math.floor(Math.random() * 15) }, () => ({
+    apiKeyId,
+    endpoint: endpoints[Math.floor(Math.random() * endpoints.length)],
+    method: methods[Math.floor(Math.random() * methods.length)],
+    status: statuses[Math.floor(Math.random() * statuses.length)],
+    latency: Math.floor(Math.random() * 500) + 10,
+  }));
 
-    await prisma.usageLog.createMany({ data: logs });
-
-    await prisma.apiKey.update({
-      where: { id: apiKeyId },
-      data: { lastUsedAt: new Date() },
+  const updated = await query('simulateUsage', () => prisma.$transaction(async (tx) => {
+    const { count } = await tx.apiKey.updateMany({
+      where: {
+        id: apiKeyId, project: { userId }, revokedAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      },
+      data: { lastUsedAt: now },
     });
-
-    revalidatePath('/');
-  } catch (err) {
-    logger.error('Failed in simulateUsage', { error: err instanceof Error ? err.message : 'Unknown error' });
-    throw new Error(err instanceof Error ? err.message : 'Operation failed');
-  }
+    if (!count) return false;
+    await tx.usageLog.createMany({ data: logs });
+    return true;
+  }));
+  if (!updated) throw new Error('Active key not found');
+  revalidatePath('/dashboard');
 }
 
-// ──────────────────────────────────────────────
-// Stats
-// ──────────────────────────────────────────────
-
 export async function getStats() {
-  try {
-    const [projectCount, keyCount, activeKeyCount, totalRequests] = await Promise.all([
-      prisma.project.count(),
-      prisma.apiKey.count(),
-      prisma.apiKey.count({ where: { revokedAt: null } }),
-      prisma.usageLog.count(),
-    ]);
-
-    return { projectCount, keyCount, activeKeyCount, totalRequests };
-  } catch (err) {
-    logger.error('Failed in getStats', { error: err instanceof Error ? err.message : 'Unknown error' });
-    throw new Error(err instanceof Error ? err.message : 'Operation failed');
-  }
+  const userId = await requireUserId();
+  const project = { userId };
+  const now = new Date();
+  const [projectCount, keyCount, activeKeyCount, totalRequests] = await query('getStats', () => Promise.all([
+    prisma.project.count({ where: project }),
+    prisma.apiKey.count({ where: { project } }),
+    prisma.apiKey.count({
+      where: { project, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+    }),
+    prisma.usageLog.count({ where: { apiKey: { project } } }),
+  ]));
+  return { projectCount, keyCount, activeKeyCount, totalRequests };
 }
