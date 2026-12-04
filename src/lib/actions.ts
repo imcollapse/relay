@@ -7,6 +7,10 @@ import { requireUserId } from './auth';
 import { prisma } from './db';
 import { generateApiKey } from './keys';
 import { logger } from './logger';
+import { scopeListSchema } from './api-engine/scopes';
+import {
+  createOwnedValidationService, revokeOwnedValidationService, rotateOwnedKey,
+} from './api-engine/management';
 
 const idSchema = z.string().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/);
 const slugSchema = z.string().min(1).max(128).regex(/^[a-z0-9-]+$/);
@@ -17,7 +21,7 @@ const projectSchema = z.object({
 const keySchema = z.object({
   projectId: idSchema,
   name: z.string().trim().min(1).max(100),
-  scopes: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
+  scopes: scopeListSchema.optional(),
   rateLimit: z.number().int().min(1).max(2_147_483_647).default(1000),
   expiresAt: z.union([
     z.literal(''),
@@ -68,6 +72,11 @@ export async function getProject(slug: string) {
           lastUsedAt: true, revokedAt: true, expiresAt: true,
         },
       },
+      validationServices: {
+        where: { revokedAt: null },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, name: true },
+      },
       _count: { select: { apiKeys: true } },
     },
   }));
@@ -111,6 +120,32 @@ export async function createApiKey(data: z.input<typeof keySchema>) {
   if (!created) throw new Error('Project not found');
   revalidatePath('/dashboard');
   return { fullKey: key };
+}
+
+export async function rotateApiKey(id: string) {
+  const userId = await requireUserId();
+  validate(idSchema, id);
+  const fullKey = await query('rotateApiKey', () => rotateOwnedKey(userId, id));
+  if (!fullKey) throw new Error('Active key not found or changed');
+  return { fullKey };
+}
+
+export async function createValidationService(data: { projectId: string; name: string }) {
+  const userId = await requireUserId();
+  const { projectId, name } = validate(z.object({
+    projectId: idSchema,
+    name: z.string().trim().min(1).max(100),
+  }), data);
+  const token = await query('createValidationService', () => createOwnedValidationService(userId, projectId, name));
+  if (!token) throw new Error('Project not found');
+  return { token };
+}
+
+export async function revokeValidationService(id: string) {
+  const userId = await requireUserId();
+  validate(idSchema, id);
+  const revoked = await query('revokeValidationService', () => revokeOwnedValidationService(userId, id));
+  if (!revoked) throw new Error('Active validation service not found');
 }
 
 export async function revokeApiKey(id: string) {

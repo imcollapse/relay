@@ -39,9 +39,15 @@ GitHub sign-in is enabled when both OAuth credentials are configured. NextAuth u
 - **Rate Limit Settings** — Store a per-key request limit for future enforcement at an API boundary
 - **Stats Dashboard** — Project count, total keys, active keys, request volume
 
-Usage simulation is available in development. This repository has no API-key
-request ingestion or enforcement endpoint. The existing process-local sliding-window
-helper has no callers and does not enforce the stored limits.
+## API validation
+
+Project owners can issue validation-service credentials for application servers.
+The versioned API validates customer keys and checks scopes within the issuing
+project. See the [integration guide](docs/api-validation.md) for setup, examples,
+and the additive database upgrade.
+
+Usage simulation is available in development. Validation does not ingest request
+logs or enforce stored limits. The existing process-local rate limiter has no callers.
 
 ## Use Case
 

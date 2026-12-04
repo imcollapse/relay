@@ -64,7 +64,8 @@ export default async function KeyUsagePage({ params, searchParams }: Props) {
       </div>
 
       {/* Actions */}
-      <UsageActions apiKeyId={apiKey.id} projectSlug={params.slug} revoked={!!apiKey.revokedAt} canSimulate={canSimulate} />
+      <UsageActions apiKeyId={apiKey.id} projectSlug={params.slug} revoked={!!apiKey.revokedAt}
+        canSimulate={canSimulate} canRotate={status === 'Active'} />
 
       {/* Usage logs */}
       <div className="rounded-lg border bg-white">

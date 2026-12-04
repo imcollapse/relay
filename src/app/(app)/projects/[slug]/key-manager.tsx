@@ -12,6 +12,7 @@ export default function KeyManager({ projectId }: Props) {
   const router = useRouter();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
+  const [scopes, setScopes] = useState('');
   const [rateLimit, setRateLimit] = useState('1000');
   const [saving, setSaving] = useState(false);
   const [newKey, setNewKey] = useState<string | null>(null);
@@ -26,10 +27,12 @@ export default function KeyManager({ projectId }: Props) {
       const result = await createApiKey({
         projectId,
         name,
+        scopes: scopes.split(',').map((scope) => scope.trim()).filter(Boolean),
         rateLimit: rateLimit === '' ? 1000 : Number(rateLimit),
       });
       setNewKey(result.fullKey);
       setName('');
+      setScopes('');
       setRateLimit('1000');
       router.refresh();
     } catch {
@@ -104,6 +107,17 @@ export default function KeyManager({ projectId }: Props) {
               />
             </div>
           </div>
+          <label className="block text-xs font-medium text-gray-500">
+            Scopes (comma-separated)
+            <input
+              type="text"
+              value={scopes}
+              onChange={(e) => setScopes(e.target.value)}
+              maxLength={5100}
+              placeholder="widgets:read, widgets:write"
+              className="mt-1 block w-full rounded-lg border px-3 py-1.5 text-sm"
+            />
+          </label>
           <div className="flex gap-2">
             <button
               onClick={handleCreate}

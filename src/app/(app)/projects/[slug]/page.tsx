@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { getProject } from '@/lib/actions';
 import { maskKey } from '@/lib/keys';
 import KeyManager from './key-manager';
+import ValidationServices from './validation-services';
 
 export const dynamic = 'force-dynamic';
 
@@ -108,6 +109,7 @@ export default async function ProjectDetailPage({ params }: Props) {
 
       {/* Create key */}
       <KeyManager projectId={project.id} />
+      <ValidationServices projectId={project.id} services={project.validationServices} />
     </div>
   );
 }
