@@ -2,14 +2,13 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { createApiKey, revokeApiKey, simulateUsage } from '@/lib/actions';
+import { createApiKey } from '@/lib/actions';
 
 interface Props {
   projectId: string;
-  projectSlug: string;
 }
 
-export default function KeyManager({ projectId, projectSlug }: Props) {
+export default function KeyManager({ projectId }: Props) {
   const router = useRouter();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
@@ -27,7 +26,7 @@ export default function KeyManager({ projectId, projectSlug }: Props) {
       const result = await createApiKey({
         projectId,
         name,
-        rateLimit: parseInt(rateLimit) || 1000,
+        rateLimit: rateLimit === '' ? 1000 : Number(rateLimit),
       });
       setNewKey(result.fullKey);
       setName('');

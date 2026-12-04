@@ -193,12 +193,12 @@ export default function LandingPage() {
                 {
                   num: '04',
                   title: 'Secure Hashing',
-                  desc: 'Keys are stored as bcrypt hashes. Even a database breach exposes nothing usable.',
+                  desc: 'API keys are generated from 32 random bytes and stored as SHA-256 hashes.',
                 },
                 {
                   num: '05',
                   title: 'Prefix Identifiers',
-                  desc: 'Human-readable key prefixes (sk_live_, sk_test_) so you always know which key is which.',
+                  desc: 'Masked key prefixes help you identify keys after creation.',
                 },
                 {
                   num: '06',

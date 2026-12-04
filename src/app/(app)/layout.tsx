@@ -1,10 +1,14 @@
 import Link from 'next/link';
+import { requireUserId } from '@/lib/auth';
+import { SignOutButton } from '../login/auth-buttons';
 
-export default function AppLayout({
+export default async function AppLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  await requireUserId();
+
   return (
     <div className="min-h-screen bg-gray-50">
       <header className="sticky top-0 z-40 border-b bg-white/80 backdrop-blur-sm">
@@ -22,6 +26,7 @@ export default function AppLayout({
               </Link>
             </nav>
           </div>
+          <SignOutButton />
         </div>
       </header>
       <main className="mx-auto max-w-5xl px-4 py-8">{children}</main>
