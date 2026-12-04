@@ -1,54 +1,46 @@
-// Simple sliding-window rate limiter using in-memory storage.
-// For production, replace with a Redis-based solution (e.g. @upstash/ratelimit).
+import type { PrismaClient } from '@prisma/client';
+import { prisma } from './db';
 
-interface RateLimitRecord {
-  requests: number[]; // Unix timestamps (ms) of each request in the current window
-  limit: number;
-  windowMs: number;
-}
-
-const store = new Map<string, RateLimitRecord>();
-
-export interface RateLimitResult {
+export interface QuotaDecision {
   allowed: boolean;
+  limit: number;
   remaining: number;
-  resetAt: number; // Unix timestamp (ms) when the oldest request leaves the window
+  resetSeconds: number;
 }
 
-/**
- * Check whether an API key is within its rate limit.
- *
- * @param apiKeyId  Unique identifier for the API key
- * @param limit     Maximum number of requests allowed per window
- * @param windowMs  Window length in milliseconds (default: 1 hour)
- */
-export function checkRateLimit(
-  apiKeyId: string,
-  limit: number,
-  windowMs = 3_600_000,
-): RateLimitResult {
-  const now = Date.now();
-  const record = store.get(apiKeyId) ?? { requests: [], limit, windowMs };
-
-  // Remove timestamps that have fallen outside the current window
-  record.requests = record.requests.filter((ts) => now - ts < windowMs);
-
-  const resetAt =
-    record.requests.length > 0
-      ? record.requests[0] + windowMs
-      : now + windowMs;
-
-  if (record.requests.length >= limit) {
-    store.set(apiKeyId, record);
-    return { allowed: false, remaining: 0, resetAt };
+export async function consumeGatewayQuota(
+  apiKeyId: string, limit: number, database: Pick<PrismaClient, '$queryRaw'> = prisma,
+): Promise<QuotaDecision> {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 2_147_483_647) {
+    throw new Error('Invalid key quota');
   }
 
-  record.requests.push(now);
-  store.set(apiKeyId, record);
-
+  const [result] = await database.$queryRaw<Array<{ count: number | null; resetSeconds: number }>>`
+    WITH tick AS (
+      SELECT statement_timestamp() AT TIME ZONE 'UTC' AS instant
+    ), period AS (
+      SELECT instant, date_trunc('hour', instant) AS start FROM tick
+    ), admitted AS (
+      INSERT INTO "GatewayQuota" ("apiKeyId", "windowStart", "count")
+      SELECT ${apiKeyId}, start, 1 FROM period
+      ON CONFLICT ("apiKeyId") DO UPDATE SET
+        "windowStart" = EXCLUDED."windowStart",
+        "count" = CASE WHEN "GatewayQuota"."windowStart" < EXCLUDED."windowStart"
+                       THEN 1 ELSE "GatewayQuota"."count" + 1 END
+      WHERE "GatewayQuota"."windowStart" < EXCLUDED."windowStart"
+         OR ("GatewayQuota"."windowStart" = EXCLUDED."windowStart" AND "GatewayQuota"."count" < ${limit})
+      RETURNING "count"
+    )
+    SELECT admitted."count",
+           greatest(1, ceil(extract(epoch FROM (period.start + interval '1 hour' - period.instant))))::integer
+             AS "resetSeconds"
+    FROM period LEFT JOIN admitted ON true
+  `;
+  if (!result) throw new Error('Quota unavailable');
   return {
-    allowed: true,
-    remaining: limit - record.requests.length,
-    resetAt,
+    allowed: result.count !== null,
+    limit,
+    remaining: result.count === null ? 0 : limit - result.count,
+    resetSeconds: result.resetSeconds,
   };
 }

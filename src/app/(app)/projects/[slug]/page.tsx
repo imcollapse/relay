@@ -4,6 +4,7 @@ import { getProject } from '@/lib/actions';
 import { maskKey } from '@/lib/keys';
 import KeyManager from './key-manager';
 import ValidationServices from './validation-services';
+import GatewayRoutes from './gateway-routes';
 
 export const dynamic = 'force-dynamic';
 
@@ -110,6 +111,7 @@ export default async function ProjectDetailPage({ params }: Props) {
       {/* Create key */}
       <KeyManager projectId={project.id} />
       <ValidationServices projectId={project.id} services={project.validationServices} />
+      <GatewayRoutes projectId={project.id} projectSlug={project.slug} routes={project.gatewayRoutes} />
     </div>
   );
 }

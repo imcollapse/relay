@@ -7,7 +7,7 @@ import { prisma } from '../lib/db';
 import {
   createApiKey, createProject, deleteApiKey, deleteProject, getApiKeyUsage,
   getProject, getStats, listProjects, revokeApiKey, simulateUsage,
-  rotateApiKey, createValidationService, revokeValidationService,
+  rotateApiKey, createValidationService, revokeValidationService, saveGatewayRoute, deleteGatewayRoute,
 } from '../lib/actions';
 
 const db = vi.hoisted(() => ({
@@ -46,6 +46,10 @@ describe('server action authorization', () => {
       () => createProject({ name: 'Example' }), () => getProject(slug), listProjects,
       () => deleteProject(projectId), () => createApiKey({ projectId, name: 'Example' }),
       () => revokeApiKey(apiKeyId), () => deleteApiKey(apiKeyId),
+      () => saveGatewayRoute(projectId, {
+        name: 'widgets', method: 'GET', upstreamUrl: 'https://api.example.com/widgets', requiredScopes: [],
+      }),
+      () => deleteGatewayRoute('foreign-route'),
       () => rotateApiKey(apiKeyId),
       () => createValidationService({ projectId, name: 'Service' }),
       () => revokeValidationService('foreign-service'),

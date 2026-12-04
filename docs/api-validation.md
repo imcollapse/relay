@@ -99,7 +99,7 @@ Keep service tokens on the server and keep authorization headers and request bod
 
 The validator queries current state on each request. Revocation and rotation apply to validations that read the database after the change. Requests already authorized can finish. Successful validations refresh last-used at most once per minute per key.
 
-The endpoint does not record usage events or enforce stored request-rate limits. Traffic shaping and distributed quotas belong at a future gateway boundary.
+Standalone validation does not record usage events or enforce stored request-rate limits. Use the [gateway](gateway.md) to forward requests with quota enforcement and usage collection.
 
 ## Upgrade the database
 
