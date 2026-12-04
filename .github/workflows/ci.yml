@@ -9,6 +9,22 @@ jobs:
   ci:
     name: Type-check & Build
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: relay_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d relay_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/relay_test
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -19,12 +35,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec prisma generate
       - run: pnpm type-check
+      - run: pnpm db:push --skip-generate
       - name: Test
         run: pnpm test
         env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/test
+          RELAY_INTEGRATION_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/relay_test
           NODE_ENV: test
       - run: pnpm build
-        env:
-          DATABASE_URL: file:./dev.db
-          SKIP_ENV_VALIDATION: "true"

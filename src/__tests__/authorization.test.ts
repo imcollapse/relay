@@ -7,10 +7,12 @@ import { prisma } from '../lib/db';
 import {
   createApiKey, createProject, deleteApiKey, deleteProject, getApiKeyUsage,
   getProject, getStats, listProjects, revokeApiKey, simulateUsage,
+  rotateApiKey, createValidationService, revokeValidationService,
 } from '../lib/actions';
 
 const db = vi.hoisted(() => ({
   account: { create: vi.fn() },
+  validationService: { create: vi.fn(), updateMany: vi.fn() },
   project: { create: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn(), count: vi.fn() },
   apiKey: { create: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn(), count: vi.fn() },
   usageLog: { findMany: vi.fn(), aggregate: vi.fn(), count: vi.fn(), createMany: vi.fn() },
@@ -44,6 +46,9 @@ describe('server action authorization', () => {
       () => createProject({ name: 'Example' }), () => getProject(slug), listProjects,
       () => deleteProject(projectId), () => createApiKey({ projectId, name: 'Example' }),
       () => revokeApiKey(apiKeyId), () => deleteApiKey(apiKeyId),
+      () => rotateApiKey(apiKeyId),
+      () => createValidationService({ projectId, name: 'Service' }),
+      () => revokeValidationService('foreign-service'),
       () => getApiKeyUsage(slug, apiKeyId), () => simulateUsage(apiKeyId), getStats,
     ]) {
       await expect(call()).rejects.toThrow('Redirected to login');
@@ -53,6 +58,8 @@ describe('server action authorization', () => {
     expect(db.project.create).not.toHaveBeenCalled();
     expect(db.apiKey.updateMany).not.toHaveBeenCalled();
     expect(db.$transaction).not.toHaveBeenCalled();
+    expect(db.validationService.create).not.toHaveBeenCalled();
+    expect(db.validationService.updateMany).not.toHaveBeenCalled();
   });
 
   it('filters project reads and deletions by the session owner', async () => {
