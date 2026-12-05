@@ -1,5 +1,5 @@
 {
-  "name": "apivault",
+  "name": "relay",
   "version": "0.1.0",
   "private": true,
   "description": "API key management dashboard \u2014 generate, revoke, and monitor API key usage",

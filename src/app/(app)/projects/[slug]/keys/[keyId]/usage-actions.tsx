@@ -2,86 +2,65 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { revokeApiKey, rotateApiKey } from '@/lib/actions';
+import { MoreHorizontal } from 'lucide-react';
+import { deleteApiKey, revokeApiKey, rotateApiKey } from '@/lib/actions';
+import { Confirm, Credential } from '@/components/ui/dialog';
 
-interface Props {
-  apiKeyId: string;
-  projectSlug: string;
-  revoked: boolean;
-  canRotate: boolean;
-}
+const actions = {
+  rotate: ['Rotate key', 'The current secret will stop working immediately. The key ID, settings, and usage history will be preserved.'],
+  revoke: ['Revoke key', 'Requests using this key will be denied immediately. Its usage history will remain available.'],
+  delete: ['Delete key', 'This permanently deletes this key and its usage history.'],
+} as const;
 
-export default function UsageActions({ apiKeyId, projectSlug, revoked, canRotate }: Props) {
+export default function UsageActions({ apiKeyId, projectSlug, revoked, canRotate }: {
+  apiKeyId: string; projectSlug: string; revoked: boolean; canRotate: boolean;
+}) {
   const router = useRouter();
-  const [revoking, setRevoking] = useState(false);
-
+  const [selection, setSelection] = useState<keyof typeof actions | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [rotating, setRotating] = useState(false);
-  const [rotatedKey, setRotatedKey] = useState<string | null>(null);
+  const [secret, setSecret] = useState<string | null>(null);
 
-  async function handleRotate() {
-    if (!confirm('Rotate this key? The existing secret will stop working immediately.')) return;
-    setRotating(true);
+  async function execute() {
+    if (!selection) return;
+    setBusy(true);
     setError('');
     try {
-      const { fullKey } = await rotateApiKey(apiKeyId);
-      setRotatedKey(fullKey);
-      router.refresh();
+      if (selection === 'rotate') {
+        const result = await rotateApiKey(apiKeyId);
+        setSecret(result.fullKey);
+        router.refresh();
+      } else if (selection === 'revoke') {
+        await revokeApiKey(apiKeyId);
+        router.refresh();
+      } else {
+        await deleteApiKey(apiKeyId);
+        router.push(`/projects/${projectSlug}#keys`);
+      }
     } catch {
-      setError('Could not rotate this key.');
+      setError('Could not complete the key operation. Refresh and try again.');
     } finally {
-      setRotating(false);
+      setBusy(false);
+      setSelection(null);
     }
   }
 
-  async function handleRevoke() {
-    if (!confirm('Revoke this API key? This cannot be undone.')) return;
-    setRevoking(true);
-    setError('');
-    try {
-      await revokeApiKey(apiKeyId);
-      router.push(`/projects/${projectSlug}`);
-    } catch {
-      setError('Could not revoke this key.');
-    } finally {
-      setRevoking(false);
-    }
-  }
-
-  if (rotatedKey) {
-    return (
-      <div className="space-y-2 rounded-lg border border-brand-200 bg-brand-50 p-4">
-        <p className="text-sm font-medium">Copy the replacement key now. It is shown once.</p>
-        <code className="block break-all text-xs">{rotatedKey}</code>
-        <button type="button" onClick={() => setRotatedKey(null)} className="text-sm text-brand-700">
-          Done
-        </button>
+  return <div>
+    <details className="disclosure">
+      <summary className="btn" aria-label="Key actions"><MoreHorizontal size={16} aria-hidden /> Key actions</summary>
+      <div className="popup">
+        {(Object.keys(actions) as (keyof typeof actions)[]).map((action) => {
+          if ((action === 'rotate' && !canRotate) || (action === 'revoke' && revoked)) return null;
+          return <button type="button" key={action} onClick={(event) => {
+            event.currentTarget.closest('details')?.removeAttribute('open');
+            setSelection(action);
+          }}>{actions[action][0]}</button>;
+        })}
       </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-wrap gap-2">
-      {canRotate && (
-        <button
-          type="button"
-          onClick={handleRotate}
-          disabled={rotating || revoking}
-          className="rounded-lg border px-4 py-2 text-sm font-medium text-gray-700 disabled:opacity-50"
-        >
-          {rotating ? 'Rotating...' : 'Rotate Key'}
-        </button>
-      )}
-      {!revoked && (
-        <button
-          onClick={handleRevoke}
-          disabled={rotating || revoking}
-          className="rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
-        >
-          {revoking ? 'Revoking...' : 'Revoke Key'}
-        </button>
-      )}
-      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-    </div>
-  );
+    </details>
+    {error && <p className="error mt-2" role="alert">{error}</p>}
+    {selection && <Confirm open cancel={() => setSelection(null)} title={actions[selection][0]} action={actions[selection][0]}
+      busy={busy} confirm={() => void execute()}>{actions[selection][1]}</Confirm>}
+    {secret && <Credential secret={secret} label="Replacement API key" done={() => setSecret(null)} />}
+  </div>;
 }

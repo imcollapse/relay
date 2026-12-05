@@ -1,10 +1,9 @@
-# APIVault
+# Relay
 
 **Open-source API key management.** Generate, revoke, and monitor API keys across all your projects — with per-key usage logs and configurable rate limits.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[**Live Demo →**](https://apivault.spencerstiles.com) | [**Hosted ($15/mo) →**](https://cal.com/spencerstiles)
 
 ---
 
@@ -64,10 +63,6 @@ Ideal for teams building internal APIs or platforms where you need to issue and 
 ## Tech Stack
 
 Next.js 14 · TypeScript · NextAuth · Prisma · PostgreSQL · Tailwind CSS
-
-## Hosted Version
-
-Managed version with team accounts, PostgreSQL, and SSO. **$15/mo.** [Sign up →](https://cal.com/spencerstiles)
 
 ## License
 

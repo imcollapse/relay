@@ -1,6 +1,11 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import { Plus } from 'lucide-react';
+import { Button, Badge, Empty, Table } from '@/components/ui/primitives';
+import { Confirm, Dialog } from '@/components/ui/dialog';
+import { Code } from '@/components/ui/code';
+import { docs, gatewayExample } from '@/components/examples';
 import { useRouter } from 'next/navigation';
 import { deleteGatewayRoute, saveGatewayRoute } from '@/lib/actions';
 import { gatewayMethods } from '@/lib/gateway/methods';
@@ -29,9 +34,16 @@ export default function GatewayRoutes({ projectId, projectSlug, routes }: {
   projectId: string; projectSlug: string; routes: SavedRoute[];
 }) {
   const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
   const [editing, setEditing] = useState<SavedRoute | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const exampleRoute = routes[0];
+  const example = exampleRoute
+    ? gatewayExample.replace('example-project', projectSlug).replace('/widgets?locale=en', `/${exampleRoute.name}`)
+      .replace('curl ', `curl --request ${exampleRoute.method} `)
+    : gatewayExample;
   const inputStyle = 'block w-full rounded border px-2 py-1 text-sm';
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -54,6 +66,7 @@ export default function GatewayRoutes({ projectId, projectSlug, routes }: {
       });
       form.reset();
       setEditing(null);
+      setOpen(false);
       router.refresh();
     } catch {
       setError('Could not save the route. Check the values and the deployment upstream allowlist.');
@@ -63,7 +76,6 @@ export default function GatewayRoutes({ projectId, projectSlug, routes }: {
   }
 
   async function remove(id: string) {
-    if (!confirm('Remove this gateway route?')) return;
     setBusy(true);
     setError('');
     try {
@@ -73,35 +85,40 @@ export default function GatewayRoutes({ projectId, projectSlug, routes }: {
     } catch {
       setError('Could not remove the route.');
     } finally {
+      setRemoving(null);
       setBusy(false);
     }
   }
 
   return (
-    <section className="space-y-3 rounded-lg border bg-white p-4">
-      <h2 className="font-semibold text-gray-900">Gateway Routes</h2>
-      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-      {routes.length > 0 && (
-        <ul className="divide-y">
-          {routes.map((route) => (
-            <li key={route.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-              <span className="break-all">
-                {route.method} /api/v1/gateway/{projectSlug}/{route.name}
-              </span>
-              <div className="space-x-3">
-                <button type="button" className="text-brand-700" disabled={busy}
-                  onClick={() => setEditing(route)}>Edit</button>
-                <button type="button" className="text-red-600" disabled={busy}
-                  onClick={() => void remove(route.id)}>Remove</button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      <form key={editing?.id ?? 'new'} onSubmit={save} className="grid gap-3 text-xs sm:grid-cols-3">
+    <section className="panel">
+      <div className="panel-heading">
+        <h2 className="section-title">Gateway routes</h2>
+        <Button onClick={() => { setEditing(null); setError(''); setOpen(true); }}><Plus size={14} aria-hidden /> Add route</Button>
+      </div>
+      <p className="meta px-4 py-3">Map an HTTP method and route to a fixed HTTPS URL. The deployment operator must approve the upstream hostname for this project.</p>
+      {error && !open && <p role="alert" className="error mx-4">{error}</p>}
+      {routes.length ? <Table label="Gateway routes" columns={['Route', 'Upstream', 'Timeout', 'Actions']}>
+        {routes.map((route) => <tr key={route.id}>
+          <td><Badge tone="info">{route.method}</Badge> <code className="text-xs">/{route.name}</code></td>
+          <td><code className="break-all text-xs">{route.upstreamUrl}</code></td>
+          <td className="metric whitespace-nowrap">{route.timeoutMs} ms</td>
+          <td><div className="flex gap-2"><Button onClick={() => { setEditing(route); setError(''); setOpen(true); }}>Edit</Button>
+            <Button tone="danger" onClick={() => { setRemoving(route.id); setError(''); }}>Remove</Button></div></td>
+        </tr>)}
+      </Table> : <Empty>No routes configured. Add a route after the operator approves an upstream for this project.</Empty>}
+      <details className="border-t"><summary className="breakdown-summary">Gateway request example</summary>
+        <div className="space-y-3 px-4 pb-4">
+          {!exampleRoute && <p className="meta">Example request. Replace the project and route after saving a mapping.</p>}
+          <Code name="Customer Bearer key" source={example} />
+          <a href={`${docs}/gateway.md`} className="meta underline">Gateway and upstream allowlist guide</a>
+        </div>
+      </details>
+      <Dialog open={open} close={() => { if (!busy) setOpen(false); }} title={editing ? 'Edit gateway route' : 'Add gateway route'}>
+      <form key={editing?.id ?? 'new'} onSubmit={save} className="form-stack">
         <label>Route name
           <input name="name" className={inputStyle} defaultValue={editing?.name} maxLength={64}
-            pattern="[a-z0-9]+(-[a-z0-9]+)*" readOnly={!!editing} required />
+            pattern={'[a-z0-9]+(?:\\x2d[a-z0-9]+)*'} readOnly={!!editing} required />
         </label>
         <label>Method
           <select name="method" defaultValue={editing?.method ?? 'GET'} disabled={!!editing} className={inputStyle}>
@@ -112,7 +129,7 @@ export default function GatewayRoutes({ projectId, projectSlug, routes }: {
           <input name="upstreamUrl" type="url" className={inputStyle} defaultValue={editing?.upstreamUrl}
             maxLength={2048} placeholder="https://api.example.com/widgets" required />
         </label>
-        <label className="sm:col-span-3">Required scopes (comma-separated)
+        <label >Required scopes (comma-separated)
           <input name="scopes" className={inputStyle} maxLength={5100}
             defaultValue={editing ? scopeText(editing.requiredScopes) : ''} />
         </label>
@@ -128,14 +145,15 @@ export default function GatewayRoutes({ projectId, projectSlug, routes }: {
           <input name="responseBytes" type="number" className={inputStyle} defaultValue={editing?.maxResponseBytes ?? 1048576}
             min={0} max={8388608} required />
         </label>
-        <div className="flex gap-3">
-          <button type="submit" disabled={busy}
-            className="rounded bg-brand-600 px-3 py-2 text-sm text-white disabled:opacity-50">
-            {editing ? 'Save Changes' : 'Save Route'}
-          </button>
-          {editing && <button type="button" onClick={() => setEditing(null)} disabled={busy}>Cancel</button>}
+        {error && <p role="alert" className="error">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <Button disabled={busy} onClick={() => setOpen(false)}>Cancel</Button>
+          <Button tone="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save route'}</Button>
         </div>
       </form>
+      </Dialog>
+      <Confirm open={!!removing} cancel={() => setRemoving(null)} title="Remove gateway route" action="Remove route" busy={busy}
+        confirm={() => { if (removing) void remove(removing); }}>Relay will stop forwarding requests through this method and route.</Confirm>
     </section>
   );
 }

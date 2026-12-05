@@ -115,6 +115,18 @@ export async function listProjects() {
   }));
 }
 
+export async function updateProjectProfile(id: string, input: z.input<typeof projectSchema>) {
+  const userId = await requireUserId();
+  validate(idSchema, id);
+  const data = validate(projectSchema, input);
+  const { count } = await query('updateProjectProfile', () => prisma.project.updateMany({
+    where: { id, userId },
+    data,
+  }));
+  if (!count) throw new Error('Project not found');
+  revalidatePath('/dashboard');
+}
+
 export async function deleteProject(id: string) {
   const userId = await requireUserId();
   validate(idSchema, id);
@@ -209,7 +221,10 @@ export async function getApiKeyUsage(slug: string, apiKeyId: string, page = 1, r
     const project = { userId, slug };
     const apiKey = await prisma.apiKey.findUnique({
       where: { id: apiKeyId, project },
-      select: { id: true, name: true, prefix: true, revokedAt: true, expiresAt: true },
+      select: {
+        id: true, name: true, prefix: true, revokedAt: true, expiresAt: true,
+        rateLimit: true, lastUsedAt: true, scopes: true,
+      },
     });
     if (!apiKey) return null;
 
