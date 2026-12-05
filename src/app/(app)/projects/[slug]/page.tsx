@@ -1,3 +1,7 @@
+import { Suspense } from 'react';
+import { requestedAnalyticsRange, requestedPage } from '@/lib/analytics/range';
+import AnalyticsPanel, { AnalyticsLoading } from '../../analytics/panel';
+import ProjectAlerts from './project-alerts';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { getProject } from '@/lib/actions';
@@ -10,9 +14,12 @@ export const dynamic = 'force-dynamic';
 
 interface Props {
   params: { slug: string };
+  searchParams: { range?: string; alertPage?: string };
 }
 
-export default async function ProjectDetailPage({ params }: Props) {
+export default async function ProjectDetailPage({ params, searchParams }: Props) {
+  const range = requestedAnalyticsRange(searchParams.range);
+  const alertPage = requestedPage(searchParams.alertPage);
   const project = await getProject(params.slug);
   if (!project) notFound();
 
@@ -107,6 +114,13 @@ export default async function ProjectDetailPage({ params }: Props) {
           </div>
         </div>
       )}
+
+      <Suspense key={range} fallback={<AnalyticsLoading />}>
+        <AnalyticsPanel range={range} path={`/projects/${project.slug}`} project={project.slug} />
+      </Suspense>
+      <Suspense key={alertPage} fallback={<p role="status" className="text-sm text-gray-500">Loading alerts…</p>}>
+        <ProjectAlerts projectId={project.id} slug={project.slug} page={alertPage} range={range} />
+      </Suspense>
 
       {/* Create key */}
       <KeyManager projectId={project.id} />

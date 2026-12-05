@@ -1,9 +1,13 @@
 import Link from 'next/link';
+import { Suspense } from 'react';
+import { requestedAnalyticsRange } from '@/lib/analytics/range';
+import AnalyticsPanel, { AnalyticsLoading } from '../analytics/panel';
 import { listProjects, getStats } from '@/lib/actions';
 
 export const dynamic = 'force-dynamic';
 
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }: { searchParams: { range?: string } }) {
+  const range = requestedAnalyticsRange(searchParams.range);
   const [projects, stats] = await Promise.all([listProjects(), getStats()]);
 
   return (
@@ -22,12 +26,11 @@ export default async function DashboardPage() {
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-3 gap-4">
         {[
           { label: 'Projects', value: stats.projectCount },
           { label: 'Total Keys', value: stats.keyCount },
           { label: 'Active Keys', value: stats.activeKeyCount },
-          { label: 'Total Requests', value: stats.totalRequests },
         ].map((stat) => (
           <div key={stat.label} className="rounded-lg border bg-white p-4">
             <p className="text-xs font-medium text-gray-500">{stat.label}</p>
@@ -35,6 +38,10 @@ export default async function DashboardPage() {
           </div>
         ))}
       </div>
+
+      <Suspense key={range} fallback={<AnalyticsLoading />}>
+        <AnalyticsPanel range={range} path="/dashboard" />
+      </Suspense>
 
       {/* Project list */}
       {projects.length === 0 ? (
