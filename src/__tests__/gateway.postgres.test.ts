@@ -217,7 +217,7 @@ describe.skipIf(!databaseUrl)('gateway using PostgreSQL and a controlled HTTPS u
   it('enforces one quota across two application handlers and independent PostgreSQL pools', async () => {
     const secondGateway = createGateway({
       resolve: resolveFixture,
-      consume: (id, limit) => consumeGatewayQuota(id, limit, secondDb),
+      consume: (id, limit, observation) => consumeGatewayQuota(id, limit, observation, secondDb),
     });
     const credential = await key({ rateLimit: 5 });
     const results = await Promise.all(Array.from({ length: 22 }, (_, index) => invoke(

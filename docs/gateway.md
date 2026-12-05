@@ -104,29 +104,18 @@ response status and body pass through with filtered headers.
 | 503 | `GATEWAY_UNAVAILABLE` |
 | 504 | `UPSTREAM_TIMEOUT` |
 
-Relay records one best-effort event per quota-admitted attempt, with key ID,
-configured route name, method, outgoing status, latency, and timestamp. It does
-not log headers, bodies, queries, client IPs, or upstream destinations. Denied
-authorization and quota requests do not create event rows. A usage-storage
-failure emits a generic server log and does not repeat an upstream request.
+Relay records a pending event for each quota admission in the same PostgreSQL
+statement and marks it complete once the outcome is known. It counts quota
+rejections separately in hourly rollups. See the
+[observability guide](observability.md) for accuracy, dashboards, and monitoring.
 
-Gateway events expire after 30 days. Relay opportunistically deletes up to
-5,000 expired rows at a time under traffic, with a one-minute per-process
-interval and faster retries when a batch fills. Only marked gateway events are
-eligible. On idle or high-volume deployments, schedule the following SQL
-periodically and monitor expired-row backlog. Repeat a full batch until caught
-up, and use PostgreSQL autovacuum to reclaim space.
-
-```sql
-WITH expired AS (
-  SELECT "id" FROM "UsageLog"
-  WHERE "gateway" = true AND "createdAt" <
-    (statement_timestamp() AT TIME ZONE 'UTC') - interval '30 days'
-  ORDER BY "createdAt"
-  LIMIT 5000 FOR UPDATE SKIP LOCKED
-)
-DELETE FROM "UsageLog" USING expired WHERE "UsageLog"."id" = expired."id";
-```
+Gateway telemetry expires after 30 days. Relay opportunistically deletes
+expired records in bounded batches on traffic. Idle or high-volume deployments
+should schedule database maintenance for `UsageLog` where `"gateway" = true`
+and `"createdAt"` is expired, `GatewayRejection` by `"windowStart"`, and
+`GatewayAlert` by `"createdAt"`. Delete in batches by primary key and use
+`FOR UPDATE SKIP LOCKED` when cleanup jobs may overlap. Monitor expired-row
+backlog and use PostgreSQL autovacuum to reclaim space.
 
 ## Rollout
 

@@ -2,19 +2,17 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { simulateUsage, revokeApiKey, rotateApiKey } from '@/lib/actions';
+import { revokeApiKey, rotateApiKey } from '@/lib/actions';
 
 interface Props {
   apiKeyId: string;
   projectSlug: string;
   revoked: boolean;
-  canSimulate: boolean;
   canRotate: boolean;
 }
 
-export default function UsageActions({ apiKeyId, projectSlug, revoked, canSimulate, canRotate }: Props) {
+export default function UsageActions({ apiKeyId, projectSlug, revoked, canRotate }: Props) {
   const router = useRouter();
-  const [simulating, setSimulating] = useState(false);
   const [revoking, setRevoking] = useState(false);
 
   const [error, setError] = useState('');
@@ -33,19 +31,6 @@ export default function UsageActions({ apiKeyId, projectSlug, revoked, canSimula
       setError('Could not rotate this key.');
     } finally {
       setRotating(false);
-    }
-  }
-
-  async function handleSimulate() {
-    setSimulating(true);
-    setError('');
-    try {
-      await simulateUsage(apiKeyId);
-      router.refresh();
-    } catch {
-      setError('Could not simulate usage.');
-    } finally {
-      setSimulating(false);
     }
   }
 
@@ -81,23 +66,16 @@ export default function UsageActions({ apiKeyId, projectSlug, revoked, canSimula
         <button
           type="button"
           onClick={handleRotate}
-          disabled={rotating || revoking || simulating}
+          disabled={rotating || revoking}
           className="rounded-lg border px-4 py-2 text-sm font-medium text-gray-700 disabled:opacity-50"
         >
           {rotating ? 'Rotating...' : 'Rotate Key'}
         </button>
       )}
-      {canSimulate && !revoked && <button
-        onClick={handleSimulate}
-        disabled={simulating || rotating || revoking}
-        className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
-      >
-        {simulating ? 'Simulating...' : 'Simulate Usage'}
-      </button>}
       {!revoked && (
         <button
           onClick={handleRevoke}
-          disabled={simulating || rotating || revoking}
+          disabled={rotating || revoking}
           className="rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
         >
           {revoking ? 'Revoking...' : 'Revoke Key'}

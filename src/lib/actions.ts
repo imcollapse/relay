@@ -6,6 +6,8 @@ import { z } from 'zod';
 import { requireUserId } from './auth';
 import { prisma } from './db';
 import { generateApiKey } from './keys';
+import { analyticsWindow, rangeSchema, type AnalyticsRange } from './analytics/range';
+import { saveOwnedAlertPolicy, type AlertPolicyInput } from './monitoring/alerts';
 import { logger } from './logger';
 import type { RouteConfig } from './gateway/config';
 import { deleteOwnedGatewayRoute, saveOwnedGatewayRoute } from './gateway/management';
@@ -191,12 +193,18 @@ export async function deleteApiKey(id: string) {
   revalidatePath('/dashboard');
 }
 
-export async function getApiKeyUsage(slug: string, apiKeyId: string, page = 1) {
+export async function saveAlertPolicy(projectId: string, input: AlertPolicyInput) {
+  const userId = await requireUserId();
+  validate(idSchema, projectId);
+  await query('saveAlertPolicy', () => saveOwnedAlertPolicy(userId, projectId, input));
+}
+
+export async function getApiKeyUsage(slug: string, apiKeyId: string, page = 1, range: AnalyticsRange = '24h') {
   const userId = await requireUserId();
   if (!slugSchema.safeParse(slug).success || !idSchema.safeParse(apiKeyId).success) return null;
-  validate(z.number().int().min(1).max(1_000_000), page);
+  validate(z.number().int().min(1).max(100), page);
+  const { start, end } = analyticsWindow(validate(rangeSchema, range));
 
-  const pageSize = 50;
   return query('getApiKeyUsage', async () => {
     const project = { userId, slug };
     const apiKey = await prisma.apiKey.findUnique({
@@ -205,23 +213,15 @@ export async function getApiKeyUsage(slug: string, apiKeyId: string, page = 1) {
     });
     if (!apiKey) return null;
 
-    const where = { apiKeyId, apiKey: { project } };
-    const [logs, { _count, _avg }, successCount, errorCount] = await Promise.all([
-      prisma.usageLog.findMany({
-        where,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
-        select: { id: true, endpoint: true, method: true, status: true, latency: true, createdAt: true },
-      }),
-      prisma.usageLog.aggregate({ where, _count: true, _avg: { latency: true } }),
-      prisma.usageLog.count({ where: { ...where, status: { gte: 200, lt: 400 } } }),
-      prisma.usageLog.count({ where: { ...where, status: { gte: 400 } } }),
-    ]);
-    return {
-      apiKey, logs, total: _count, page, totalPages: Math.ceil(_count / pageSize),
-      successCount, errorCount, avgLatency: Math.round(_avg.latency ?? 0),
-    };
+    const pageSize = 50;
+    const rows = await prisma.usageLog.findMany({
+      where: { apiKeyId, apiKey: { project }, gateway: true, createdAt: { gte: start, lt: end } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: (page - 1) * pageSize,
+      take: pageSize + 1,
+      select: { id: true, endpoint: true, method: true, status: true, latency: true, createdAt: true },
+    });
+    return { apiKey, logs: rows.slice(0, pageSize), hasNext: page < 100 && rows.length > pageSize };
   });
 }
 
@@ -262,13 +262,12 @@ export async function getStats() {
   const userId = await requireUserId();
   const project = { userId };
   const now = new Date();
-  const [projectCount, keyCount, activeKeyCount, totalRequests] = await query('getStats', () => Promise.all([
+  const [projectCount, keyCount, activeKeyCount] = await query('getStats', () => Promise.all([
     prisma.project.count({ where: project }),
     prisma.apiKey.count({ where: { project } }),
     prisma.apiKey.count({
       where: { project, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
     }),
-    prisma.usageLog.count({ where: { apiKey: { project } } }),
   ]));
-  return { projectCount, keyCount, activeKeyCount, totalRequests };
+  return { projectCount, keyCount, activeKeyCount };
 }

@@ -108,17 +108,18 @@ describe('server action authorization', () => {
     expect(db.project.count).toHaveBeenCalledWith({ where: project });
     expect(db.apiKey.count).toHaveBeenCalledWith({ where: { project } });
     expect(db.apiKey.count).toHaveBeenCalledWith({ where: expect.objectContaining({ project, revokedAt: null }) });
-    expect(db.usageLog.count).toHaveBeenCalledWith({ where: { apiKey: { project } } });
+    expect(db.usageLog.count).not.toHaveBeenCalled();
 
     db.apiKey.findUnique.mockResolvedValue({ id: apiKeyId });
-    db.usageLog.aggregate.mockResolvedValue({ _count: 51, _avg: { latency: 23 } });
-    db.usageLog.count.mockResolvedValueOnce(50).mockResolvedValueOnce(1);
-    const where = { apiKeyId, apiKey: { project: { userId, slug } } };
-    await expect(getApiKeyUsage(slug, apiKeyId, 2)).resolves.toMatchObject({
-      total: 51, totalPages: 2, successCount: 50, errorCount: 1, avgLatency: 23,
-    });
-    expect(db.usageLog.findMany).toHaveBeenCalledWith(expect.objectContaining({ where, skip: 50, take: 50 }));
-    expect(db.usageLog.aggregate).toHaveBeenCalledWith(expect.objectContaining({ where }));
+    db.usageLog.findMany.mockResolvedValue(Array.from({ length: 51 }, (_, id) => ({ id })));
+    const where = {
+      apiKeyId, apiKey: { project: { userId, slug } }, gateway: true,
+      createdAt: { gte: expect.any(Date), lt: expect.any(Date) },
+    };
+    const result = await getApiKeyUsage(slug, apiKeyId, 2, '7d');
+    expect(result?.hasNext).toBe(true);
+    expect(result?.logs).toHaveLength(50);
+    expect(db.usageLog.findMany).toHaveBeenCalledWith(expect.objectContaining({ where, skip: 50, take: 51 }));
   });
 
   it('rejects malformed payloads before writing', async () => {

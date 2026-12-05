@@ -3,7 +3,7 @@ import { routeConfigSchema, projectSlugSchema, routeNameSchema } from './config'
 import { resolveDestination, upstreamUrl, UnsafeDestination } from './destination';
 import { forwardHttps, TransportError } from './transport';
 import { consumeGatewayQuota } from '../rate-limiter';
-import { recordGatewayUsage } from './usage';
+import { completeGatewayUsage, maintainGatewayTelemetry } from './usage';
 import { prisma } from '../db';
 import { logger } from '../logger';
 
@@ -152,6 +152,7 @@ export function createGateway({
 
     let access;
     let config;
+    let eventId: string;
     try {
       const row = await prisma.gatewayRoute.findFirst({
         where: { project: { slug: params.project }, name: params.route, method: request.method },
@@ -167,14 +168,19 @@ export function createGateway({
       access = await authenticateApiKey(projectId, { apiKey: authKey, requiredScopes: config.requiredScopes });
       if (!access) return rejectWith('ACCESS_DENIED', headers);
 
-      const quota = await consume(access.keyId, access.rateLimit);
+      const quota = await consume(access.keyId, access.rateLimit, {
+        route: `gateway/${config.name}`, method: request.method,
+      });
       headers.set('RateLimit-Limit', String(quota.limit));
       headers.set('RateLimit-Remaining', String(quota.remaining));
       headers.set('RateLimit-Reset', String(quota.resetSeconds));
       if (!quota.allowed) {
         headers.set('Retry-After', String(quota.resetSeconds));
+        await maintainGatewayTelemetry(access.projectId);
         return rejectWith('RATE_LIMITED', headers);
       }
+      if (!quota.eventId) throw new Error('Admission telemetry unavailable');
+      eventId = quota.eventId;
     } catch {
       logger.error('Gateway authorization or quota unavailable');
       return rejectWith('GATEWAY_UNAVAILABLE', headers);
@@ -183,6 +189,8 @@ export function createGateway({
     const timeout = AbortSignal.timeout(config.timeoutMs);
     const signal = AbortSignal.any([timeout, request.signal]);
     let response: Response;
+    let gatewayError: string | null = null;
+    let waitingForUpstream = false;
     try {
       const url = upstreamUrl(config.upstreamUrl, params.project);
       url.search = new URL(request.url).search;
@@ -194,12 +202,14 @@ export function createGateway({
       if (body && Buffer.from(body.buffer, body.byteOffset, body.byteLength).includes(authKey)) {
         throw new GatewayError('INVALID_REQUEST');
       }
+      waitingForUpstream = true;
       const destination = await withAbort(resolve(url.hostname), signal);
       const result = await forward({
         url, destination, body, method: request.method,
         headers: outboundHeaders(request.headers, body, authKey),
         maxResponseBytes: config.maxResponseBytes, signal,
       });
+      if (result.status >= 500) gatewayError = 'UPSTREAM_HTTP_ERROR';
       const bodyless = request.method === 'HEAD' || [204, 205, 304].includes(result.status);
       // Only copy upstream headers to successful pass-through responses.
       const passHeaders = new Headers(headers);
@@ -209,13 +219,16 @@ export function createGateway({
       const code = timeout.aborted ? 'UPSTREAM_TIMEOUT'
         : error instanceof GatewayError || error instanceof TransportError ? error.code
           : error instanceof UnsafeDestination ? 'UNSAFE_UPSTREAM' : 'UPSTREAM_FAILURE';
+      if (timeout.aborted && !waitingForUpstream) gatewayError = 'REQUEST_TIMEOUT';
+      else if (request.signal.aborted && !timeout.aborted) gatewayError = 'CLIENT_ABORTED';
+      else gatewayError = code;
       response = rejectWith(code, headers);
     }
 
-    await recordGatewayUsage({
-      apiKeyId: access.keyId, endpoint: `gateway/${config.name}`, method: request.method,
-      status: response.status, latency: Math.round(performance.now() - started),
+    await completeGatewayUsage(eventId, {
+      status: response.status, latency: Math.round(performance.now() - started), gatewayError,
     });
+    await maintainGatewayTelemetry(access.projectId);
     return response;
   };
 }

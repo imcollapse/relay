@@ -53,7 +53,9 @@ enforces hourly per-key quotas across replicas, and records real usage in Postgr
 Standalone validation retains its Phase 2 behavior. See the
 [gateway guide](docs/gateway.md) for configuration, rollout, and retention.
 
-Usage simulation remains available in development.
+Gateway dashboards use real telemetry, including request outcomes, latency
+percentiles, and scoped alerts. See the [observability guide](docs/observability.md)
+for health endpoints, analytics coverage, and migration instructions.
 
 ## Use Case
 

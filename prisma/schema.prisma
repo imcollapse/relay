@@ -78,6 +78,8 @@ model Project {
   apiKeys ApiKey[]
   validationServices ValidationService[]
   gatewayRoutes GatewayRoute[]
+  alertPolicy AlertPolicy?
+  alerts GatewayAlert[]
 
   @@index([slug])
   @@index([userId])
@@ -99,6 +101,7 @@ model ApiKey {
   project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
   usageLogs UsageLog[]
   gatewayQuota GatewayQuota?
+  gatewayRejections GatewayRejection[]
 
   @@index([projectId])
   @@index([hash])
@@ -114,6 +117,7 @@ model UsageLog {
   latency   Int      @default(0) // milliseconds
   ip        String   @default("")
   gateway   Boolean  @default(false)
+  gatewayError String?
   createdAt DateTime @default(now())
 
   apiKey ApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
@@ -158,4 +162,43 @@ model GatewayQuota {
   count       Int
 
   apiKey ApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+}
+
+model GatewayRejection {
+  apiKeyId    String
+  windowStart DateTime
+  route       String
+  method      String
+  count       BigInt
+
+  apiKey ApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+
+  @@id([apiKeyId, windowStart, route, method])
+  @@index([windowStart])
+}
+
+model AlertPolicy {
+  projectId       String    @id
+  upstreamFailures Int      @default(0)
+  timeouts        Int       @default(0)
+  rateLimited     Int       @default(0)
+  cooldownMinutes Int       @default(60)
+  evaluatedAt     DateTime?
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model GatewayAlert {
+  projectId   String
+  kind        String
+  windowStart DateTime
+  observed    BigInt
+  threshold   Int
+  createdAt   DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, kind, windowStart])
+  @@index([projectId, createdAt])
+  @@index([createdAt])
 }
