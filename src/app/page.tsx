@@ -1,34 +1,12 @@
 import Link from 'next/link';
-import { Activity, ArrowDown, ArrowUpRight, GitBranch, Github, KeyRound, Menu, ShieldCheck, Workflow } from 'lucide-react';
-import { Chart } from '@/components/ui/chart';
+import { ArrowDown, ArrowUpRight, Github, Menu, ShieldCheck } from 'lucide-react';
 import { Code } from '@/components/ui/code';
-import { Badge } from '@/components/ui/primitives';
 import { ThemeSwitcher } from '@/components/ui/theme';
 import { docs, github, gatewayExample, typescriptExample, validateExample } from '@/components/examples';
-
-const capabilities = [
-  [KeyRound, 'API keys & scopes', 'Issue scoped customer keys. Set expiration and quotas, rotate credentials, and keep a per-key usage history.'],
-  [Workflow, 'Gateway & quotas', 'Route requests to approved HTTPS origins. PostgreSQL enforces one hourly quota per key across Relay replicas.'],
-  [Activity, 'Analytics & alerts', 'See request outcomes, latency percentiles, and traffic-driven alerts scoped to each project.'],
-] as const;
-
-function Preview() {
-  const demonstration = [65, 61, 79, 73, 105, 94, 118, 110, 163, 115, 137, 122, 149, 141, 179, 150, 170, 159, 194, 166, 185, 172, 214, 184];
-  return <section className="landing-preview panel" aria-label="Relay dashboard demonstration">
-    <div className="preview-top"><span><GitBranch size={14} aria-hidden /> relay / atlas-api</span><span>Demonstration data</span></div>
-    <div className="preview-body">
-      <div className="flex items-center justify-between gap-2"><h2 className="section-title">Overview</h2><Badge>Last 24h</Badge></div>
-      <div className="preview-metrics">
-        <div><span>Admitted</span><strong>{demonstration.reduce((total, value) => total + value, 0).toLocaleString('en-US')}</strong></div>
-        <div><span>Success rate</span><strong>99.4%</strong></div>
-        <div><span>p95 latency</span><strong>142 <small>ms</small></strong></div>
-      </div>
-      <Chart label="Request volume · UTC" points={demonstration.map((value, i) => ({ label: `${String(i).padStart(2, '0')}:00`, value }))} zeroBaseline />
-      <div className="preview-log"><span className="font-mono text-xs">GET /widgets</span><Badge tone="success">200</Badge><span className="meta">42 ms</span></div>
-      <div className="preview-log"><span className="font-mono text-xs">POST /events</span><Badge tone="warning">429</Badge><span className="meta">Quota reached</span></div>
-    </div>
-  </section>;
-}
+import HeroConsole from '@/components/marketing/hero-console';
+import { LandingMotion } from '@/components/marketing/motion';
+import { LazyLab } from '@/components/marketing/lazy-lab';
+import './showcase.css';
 
 export default function LandingPage() {
   return <>
@@ -55,32 +33,31 @@ export default function LandingPage() {
     </header>
 
     <main id="main">
-      <section className="marketing-width hero">
-        <div className="hero-copy">
-          <p className="eyebrow hero-label"><span aria-hidden /> API infrastructure</p>
-          <h1>Infrastructure,<br />simplified.</h1>
-          <p className="hero-description">Manage, secure, and monitor your APIs from a single workspace.</p>
-          <div className="flex flex-wrap gap-2">
-            <Link href="/dashboard" className="btn btn-primary">Get started <ArrowUpRight size={15} aria-hidden /></Link>
-            <a href="#integration" className="btn">Explore the API <ArrowDown size={14} aria-hidden /></a>
+      <LandingMotion />
+      <div className="showcase-hero">
+        <section className="marketing-width hero showcase-grid">
+          <div className="hero-copy">
+            <p className="eyebrow hero-label" data-stage><span aria-hidden /> API infrastructure</p>
+            <h1><span data-stage>Infrastructure,</span><span data-stage>simplified.</span></h1>
+            <p className="hero-description" data-stage>Manage, secure, and monitor your APIs from a single workspace.</p>
+            <div className="flex flex-wrap gap-2" data-stage>
+              <Link href="/dashboard" className="btn btn-primary">Get started <ArrowUpRight size={15} aria-hidden /></Link>
+              <a href="#product" className="btn">Try the demos <ArrowDown size={14} aria-hidden /></a>
+            </div>
           </div>
-        </div>
-        <Preview />
-      </section>
-
-      <div className="marketing-band" id="product">
-        <section className="marketing-width marketing-section">
-          <p className="eyebrow">Product</p>
-          <h2>One workspace for your APIs.</h2>
-          <div className="capabilities">
-            {capabilities.map(([Icon, title, description]) => (
-              <article key={title}><Icon size={20} aria-hidden /><h3>{title}</h3><p>{description}</p></article>
-            ))}
-          </div>
+          <HeroConsole />
         </section>
       </div>
 
-      <section id="integration" className="marketing-width marketing-section">
+      <section className="marketing-width marketing-section lab-section" id="product">
+        <header className="showcase-section-title" data-reveal>
+          <div><p className="eyebrow">Interactive demos</p><h2>From key to request.</h2></div>
+          <p>Try Relay’s request lifecycle, credentials, and monitoring with sample data that stays in this browser.</p>
+        </header>
+        <LazyLab />
+      </section>
+
+      <section id="integration" className="marketing-width marketing-section integration-section" data-reveal>
         <div className="integration-title">
           <div><p className="eyebrow">Integration</p><h2>Start with an HTTP request.</h2></div>
           <a href={docs} className="btn">Read documentation <ArrowUpRight size={14} aria-hidden /></a>

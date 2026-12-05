@@ -96,7 +96,7 @@ async function main() {
 
     browser = await chromium.launch({ executablePath: process.env.RELAY_CHROMIUM || '/usr/bin/chromium', headless: true,
       args: ['--no-sandbox'] });
-    const desktop = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'dark', reducedMotion: 'reduce' });
+    const desktop = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'dark', reducedMotion: 'no-preference', permissions: ['clipboard-read', 'clipboard-write'] });
     const page = await desktop.newPage();
     const browserErrors = [];
     page.on('pageerror', (error) => browserErrors.push(error.message));
@@ -113,13 +113,117 @@ async function main() {
       assert.equal(await target.getAttribute('html', 'data-theme'), mode.toLowerCase(), 'Theme switch must update the document');
     };
 
+    async function loadLab(target) {
+      await target.locator('#product').scrollIntoViewIfNeeded();
+      await target.getByRole('button', { name: 'Send request', exact: true }).waitFor();
+    }
+
+    async function audit(target, label) {
+      if (!process.env.RELAY_AXE_PATH) return;
+      await target.addScriptTag({ path: process.env.RELAY_AXE_PATH });
+      const violations = await target.evaluate(async () => {
+        const result = await window.axe.run({ runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } });
+        return result.violations.map(({ id, nodes }) => ({ id, selectors: nodes.map(({ target }) => target.join(' ')) }));
+      });
+      assert.deepEqual(violations, [], label + ' accessibility audit');
+    }
+
+    async function exerciseDemo(target, capture = false) {
+      const consoleDemo = target.getByRole('region', { name: 'Interactive Relay console demo' });
+      const total = consoleDemo.locator('[data-demo-total]');
+      const before = await total.textContent();
+      await target.getByLabel('Demo project').selectOption('1');
+      assert.notEqual(await total.textContent(), before);
+      const projectTotal = await total.textContent();
+      await consoleDemo.getByRole('button', { name: '7d', exact: true }).click();
+      assert.notEqual(await total.textContent(), projectTotal);
+      await consoleDemo.getByRole('button', { name: 'Latency', exact: true }).click();
+      const point = consoleDemo.getByRole('group', { name: 'Sample average latency' }).getByRole('button').nth(5);
+      await point.hover();
+      await consoleDemo.getByRole('tooltip').waitFor();
+      await point.click();
+      await point.press('ArrowRight');
+      assert.match(await consoleDemo.getByRole('tooltip').textContent(), /ms/);
+      if (capture && directory) {
+        await consoleDemo.locator('.demo-point').nth(6).focus();
+        await consoleDemo.getByRole('tooltip').waitFor();
+        await consoleDemo.screenshot({ path: join(directory, 'hero-interactive.png'), animations: 'disabled' });
+      }
+
+      const traffic = consoleDemo.getByRole('tab', { name: 'Traffic' });
+      await traffic.focus();
+      await traffic.press('ArrowRight');
+      await consoleDemo.getByText('Event collector', { exact: true }).waitFor();
+      await consoleDemo.getByRole('tab', { name: 'Requests' }).click();
+      await consoleDemo.getByRole('button', { name: 'Simulate live' }).click();
+      await consoleDemo.locator('[data-latest]').waitFor();
+      await consoleDemo.getByRole('button', { name: 'Pause', exact: true }).click();
+
+      await loadLab(target);
+      await target.getByRole('button', { name: 'Try invalid key' }).click();
+      await target.getByText('ACCESS_DENIED', { exact: true }).waitFor();
+      assert.equal(await target.locator('[data-demo-quota]').textContent(), '0 / 3 used');
+      for (let count = 0; count < 3; count++) await target.getByRole('button', { name: 'Send request', exact: true }).click();
+      assert.equal(await target.locator('[data-demo-quota]').textContent(), '3 / 3 used');
+      await target.getByText('OK · upstream reached', { exact: true }).waitFor();
+      await target.getByRole('button', { name: 'Send request', exact: true }).click();
+      await target.getByText('RATE_LIMITED · Retry-After', { exact: true }).waitFor();
+
+      await target.getByLabel('Sample scope').selectOption('events:ingest');
+      await target.getByRole('button', { name: 'Generate sample key' }).click();
+      const sample = target.locator('.key-lab-value code');
+      const previous = await sample.textContent();
+      assert.match(previous, /^demo_[0-9a-f]{16}$/);
+      await target.getByRole('button', { name: 'Copy sample key' }).click();
+      assert.equal(await target.evaluate(() => navigator.clipboard.readText()), previous);
+      await target.getByRole('button', { name: 'Rotate sample key' }).click();
+      assert.notEqual(await sample.textContent(), previous);
+      assert.equal(await target.getByLabel('Sample scope').inputValue(), 'events:ingest');
+
+      await target.getByRole('button', { name: 'Simulate timeout' }).click();
+      await target.getByRole('button', { name: 'Simulate timeout' }).click();
+      await target.getByText('Timeout threshold reached', { exact: true }).waitFor();
+      if (capture) {
+        await target.locator('#product').evaluate((element) => element.scrollIntoView());
+        await screenshot(target, 'feature-demonstrations');
+      }
+    }
+
+    const publicRequests = [];
+    const noteRequest = (request) => { if (new URL(request.url()).pathname.startsWith('/api/')) publicRequests.push(request.method()); };
+    page.on('request', noteRequest);
     await page.goto(origin);
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'dark');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.console-plane')).transform !== 'none');
+    await loadLab(page);
+    await page.evaluate(() => scrollTo(0, 0));
     await screenshot(page, 'landing-dark', true);
+    await exerciseDemo(page, true);
+    await audit(page, 'Dark landing');
+    assert.deepEqual(publicRequests, []);
+
     await theme(page, 'Light');
     await page.reload();
     assert.equal(await page.getAttribute('html', 'data-theme'), 'light', 'Theme must persist after reload');
+    await loadLab(page);
+    await page.evaluate(() => scrollTo(0, 0));
+    await audit(page, 'Light landing');
     await screenshot(page, 'landing-light', true);
+    page.off('request', noteRequest);
+
+    if (process.env.RELAY_VIDEO_DIR) {
+      const videoContext = await browser.newContext({
+        viewport: { width: 1280, height: 900 }, colorScheme: 'dark',
+        permissions: ['clipboard-read', 'clipboard-write'],
+        recordVideo: { dir: process.env.RELAY_VIDEO_DIR, size: { width: 1072, height: 754 } },
+      });
+      const recording = await videoContext.newPage();
+      const video = recording.video();
+      await recording.goto(origin);
+      await exerciseDemo(recording);
+      await videoContext.close();
+      await video.saveAs(join(process.env.RELAY_VIDEO_DIR, 'relay-interactions.webm'));
+    }
 
     await page.goto(origin + '/dashboard');
     assert.equal(new URL(page.url()).pathname, '/login');
@@ -129,6 +233,7 @@ async function main() {
     await page.goto(origin + '/dashboard');
     await page.getByRole('heading', { name: 'Gateway analytics' }).waitFor();
     await page.getByText('Project breakdown', { exact: true }).waitFor();
+    await audit(page, 'Authenticated dashboard');
     await screenshot(page, 'dashboard-light', true);
     await theme(page, 'Dark');
     await screenshot(page, 'dashboard-dark', true);
@@ -191,7 +296,14 @@ async function main() {
     const phone = await mobile.newPage();
     await phone.goto(origin);
     assert.equal(await overflow(phone), false);
+    await loadLab(phone);
+    await phone.evaluate(() => scrollTo(0, 0));
+    assert.equal(await phone.locator('.console-plane').evaluate((element) => getComputedStyle(element).transform), 'none');
     await screenshot(phone, 'mobile-landing', true);
+    await phone.getByRole('button', { name: '30d', exact: true }).tap();
+    const mobilePoint = phone.getByRole('group', { name: 'Sample request volume' }).getByRole('button').nth(3);
+    await mobilePoint.tap();
+    await phone.getByRole('tooltip').waitFor();
     await phone.getByLabel('Open navigation').click();
     await phone.getByRole('navigation', { name: 'Mobile product navigation' }).getByRole('link', { name: 'Sign in' }).waitFor();
     await mobile.addCookies([{ name: 'next-auth.session-token', value: sessionToken, url: origin, httpOnly: true }]);
@@ -204,13 +316,24 @@ async function main() {
     await phone.getByRole('navigation', { name: 'Projects' }).getByRole('link', { name: 'Atlas API' }).click();
     await phone.getByRole('heading', { name: 'Atlas API' }).waitFor();
     assert.equal(await overflow(phone), false);
-    const tablet = await browser.newPage({ viewport: { width: 768, height: 950 }, colorScheme: 'light' });
-    await tablet.goto(origin);
-    assert.equal(await overflow(tablet), false);
-    assert.equal(await tablet.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'light');
-    await tablet.setViewportSize({ width: 1024, height: 768 });
-    assert.equal(await overflow(tablet), false);
-    await tablet.close();
+    const responsive = await desktop.newPage();
+    await responsive.emulateMedia({ reducedMotion: 'reduce' });
+    for (const width of [320, 360, 390, 430, 768, 1024, 1440, 1920]) {
+      await responsive.setViewportSize({ width, height: 900 });
+      await responsive.goto(origin);
+      await loadLab(responsive);
+      assert.equal(await overflow(responsive), false, `Landing overflow at ${width}px`);
+      assert.equal(await responsive.locator('.console-plane').evaluate((element) => getComputedStyle(element).transform), 'none');
+      if (width === 768) {
+        await responsive.evaluate(() => scrollTo(0, 0));
+        await screenshot(responsive, 'tablet-landing', true);
+      }
+      await responsive.goto(origin + '/dashboard');
+      await responsive.getByRole('heading', { name: 'Gateway analytics' }).waitFor();
+      assert.equal(await overflow(responsive), false, `Dashboard overflow at ${width}px`);
+      if (width === 768) await screenshot(responsive, 'tablet-dashboard', true);
+    }
+    await responsive.close();
     assert.deepEqual(browserErrors, []);
     console.log('Browser checks passed: themes, navigation, keyboard search, tenant isolation, key form and disclosure, route validation, confirmation, and analytics.');
   } finally {

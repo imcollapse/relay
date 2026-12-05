@@ -38,6 +38,9 @@ export function Chart({ label, points, unit = '', zeroBaseline = false }: {
           <text x={left - 8} y={y + 4} textAnchor="end">{Math.round(upper - (upper - lower) * index / 3)}</text>
         </g>;
       })}
+      {values.length === points.length && points.length > 1 && (
+        <path d={path + ` L${right} ${bottom} H${left}Z`} fill="var(--chart)" opacity=".07" />
+      )}
       <path d={path} stroke="var(--chart)" strokeWidth="2" fill="none" vectorEffect="non-scaling-stroke" />
       {points.map(({ label: point, value }, index) => {
         if (value == null) return null;

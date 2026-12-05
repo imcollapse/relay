@@ -259,3 +259,14 @@ details[open] > .breakdown-summary svg { transform:rotate(180deg); }
 
 .overview-summary > div { display:flex; align-items:center; gap:6px; font-size:12px; }
 .overview-summary dd { color:var(--text); }
+
+@media(min-width:721px) {
+  .shell { transition:grid-template-columns var(--motion) cubic-bezier(.2,.7,.3,1); }
+}
+.sidebar nav :is(a,button),.project-nav a { transition:color var(--motion),background var(--motion),border-color var(--motion); }
+.sidebar nav a[aria-current] svg { stroke-width:2; }
+.project-nav a:active { background:var(--selected); }
+.app-main .panel-heading { background:color-mix(in srgb,var(--surface) 65%,transparent); border-radius:var(--radius) var(--radius) 0 0; }
+.app-main .data-region thead { background:color-mix(in srgb,var(--surface) 45%,var(--canvas)); }
+.command-results a:active,.popup :is(a,button):active { background:var(--selected); }
+.toast { box-shadow:var(--shadow),inset 2px 0 var(--chart); }
