@@ -77,6 +77,7 @@ model Project {
   user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   apiKeys ApiKey[]
   validationServices ValidationService[]
+  gatewayRoutes GatewayRoute[]
 
   @@index([slug])
   @@index([userId])
@@ -97,6 +98,7 @@ model ApiKey {
 
   project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
   usageLogs UsageLog[]
+  gatewayQuota GatewayQuota?
 
   @@index([projectId])
   @@index([hash])
@@ -111,12 +113,14 @@ model UsageLog {
   status    Int      @default(200)
   latency   Int      @default(0) // milliseconds
   ip        String   @default("")
+  gateway   Boolean  @default(false)
   createdAt DateTime @default(now())
 
   apiKey ApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
 
   @@index([apiKeyId])
   @@index([createdAt])
+  @@index([gateway, createdAt])
 }
 
 model ValidationService {
@@ -130,4 +134,28 @@ model ValidationService {
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@index([projectId])
+}
+
+model GatewayRoute {
+  id               String @id @default(cuid())
+  projectId        String
+  name             String
+  method           String
+  upstreamUrl      String
+  requiredScopes   String @default("")
+  timeoutMs        Int    @default(5000)
+  maxRequestBytes  Int    @default(262144)
+  maxResponseBytes Int    @default(1048576)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, name, method])
+}
+
+model GatewayQuota {
+  apiKeyId    String   @id
+  windowStart DateTime
+  count       Int
+
+  apiKey ApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
 }

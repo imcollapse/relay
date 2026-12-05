@@ -36,7 +36,7 @@ GitHub sign-in is enabled when both OAuth credentials are configured. NextAuth u
 - **Secure Key Generation** — Cryptographically random keys, stored as SHA-256 hashes (full key shown only on creation)
 - **Instant Revocation** — Revoke keys with a timestamped audit trail
 - **Usage Monitoring** — Per-key logs with method, endpoint, status, and latency
-- **Rate Limit Settings** — Store a per-key request limit for future enforcement at an API boundary
+- **Rate Limit Settings** — Enforce per-key hourly limits on gateway traffic across Relay replicas
 - **Stats Dashboard** — Project count, total keys, active keys, request volume
 
 ## API validation
@@ -46,8 +46,14 @@ The versioned API validates customer keys and checks scopes within the issuing
 project. See the [integration guide](docs/api-validation.md) for setup, examples,
 and the additive database upgrade.
 
-Usage simulation is available in development. Validation does not ingest request
-logs or enforce stored limits. The existing process-local rate limiter has no callers.
+## API gateway
+
+The gateway forwards authenticated requests to exact project-owned route mappings,
+enforces hourly per-key quotas across replicas, and records real usage in PostgreSQL.
+Standalone validation retains its Phase 2 behavior. See the
+[gateway guide](docs/gateway.md) for configuration, rollout, and retention.
+
+Usage simulation remains available in development.
 
 ## Use Case
 

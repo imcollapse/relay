@@ -16,7 +16,7 @@ export async function findActiveKey(projectId: string, hash: string, now: Date) 
     },
     // The legacy hash index is non-unique. Fail closed on ambiguous matches.
     take: 2,
-    select: { id: true, scopes: true, lastUsedAt: true },
+    select: { id: true, scopes: true, lastUsedAt: true, rateLimit: true },
   });
   return matches.length === 1 ? matches[0] : null;
 }

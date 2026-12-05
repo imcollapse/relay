@@ -7,6 +7,8 @@ import { requireUserId } from './auth';
 import { prisma } from './db';
 import { generateApiKey } from './keys';
 import { logger } from './logger';
+import type { RouteConfig } from './gateway/config';
+import { deleteOwnedGatewayRoute, saveOwnedGatewayRoute } from './gateway/management';
 import { scopeListSchema } from './api-engine/scopes';
 import {
   createOwnedValidationService, revokeOwnedValidationService, rotateOwnedKey,
@@ -72,6 +74,13 @@ export async function getProject(slug: string) {
           lastUsedAt: true, revokedAt: true, expiresAt: true,
         },
       },
+      gatewayRoutes: {
+        orderBy: [{ name: 'asc' }, { method: 'asc' }],
+        select: {
+          id: true, name: true, method: true, upstreamUrl: true, requiredScopes: true,
+          timeoutMs: true, maxRequestBytes: true, maxResponseBytes: true,
+        },
+      },
       validationServices: {
         where: { revokedAt: null },
         orderBy: { createdAt: 'desc' },
@@ -80,6 +89,19 @@ export async function getProject(slug: string) {
       _count: { select: { apiKeys: true } },
     },
   }));
+}
+
+export async function saveGatewayRoute(projectId: string, config: RouteConfig) {
+  const userId = await requireUserId();
+  validate(idSchema, projectId);
+  await query('saveGatewayRoute', () => saveOwnedGatewayRoute(userId, projectId, config));
+}
+
+export async function deleteGatewayRoute(id: string) {
+  const userId = await requireUserId();
+  validate(idSchema, id);
+  const deleted = await query('deleteGatewayRoute', () => deleteOwnedGatewayRoute(userId, id));
+  if (!deleted) throw new Error('Gateway route not found');
 }
 
 export async function listProjects() {

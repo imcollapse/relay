@@ -15,7 +15,7 @@ const lastUsedIntervalMs = 60_000;
  * Validate against a project ID obtained from a trusted service or application context.
  * A null decision uniformly covers unusable keys and insufficient permissions.
  */
-export async function validateApiKey(projectId: string, input: z.input<typeof validationInputSchema>) {
+export async function authenticateApiKey(projectId: string, input: z.input<typeof validationInputSchema>) {
   const parsed = validationInputSchema.safeParse(input);
   if (!parsed.success || !keyFormat.test(parsed.data.apiKey)) return null;
 
@@ -28,5 +28,10 @@ export async function validateApiKey(projectId: string, input: z.input<typeof va
   if (!key.lastUsedAt || key.lastUsedAt <= cutoff) {
     await touchKey(key.id, projectId, hash, now, cutoff);
   }
-  return { keyId: key.id, projectId };
+  return { keyId: key.id, projectId, rateLimit: key.rateLimit };
+}
+
+export async function validateApiKey(projectId: string, input: z.input<typeof validationInputSchema>) {
+  const identity = await authenticateApiKey(projectId, input);
+  return identity ? { keyId: identity.keyId, projectId: identity.projectId } : null;
 }
