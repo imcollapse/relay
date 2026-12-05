@@ -1,30 +1,27 @@
 import type { Config } from 'tailwindcss';
 
-const config: Config = {
-  content: [
-    './src/pages/**/*.{js,ts,jsx,tsx,mdx}',
-    './src/components/**/*.{js,ts,jsx,tsx,mdx}',
-    './src/app/**/*.{js,ts,jsx,tsx,mdx}',
-  ],
+export default {
+  content: ['./src/**/*.{ts,tsx}'],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['var(--font-geist)', 'system-ui', 'sans-serif'],
+        mono: ['var(--font-geist-mono)', 'monospace'],
+      },
       colors: {
-        brand: {
-          50: '#faf5ff',
-          100: '#f3e8ff',
-          200: '#e9d5ff',
-          300: '#d8b4fe',
-          400: '#c084fc',
-          500: '#a855f7',
-          600: '#9333ea',
-          700: '#7e22ce',
-          800: '#6b21a8',
-          900: '#581c87',
+        white: 'var(--surface)',
+        gray: {
+          50: 'var(--canvas)', 100: 'var(--elevated)', 200: 'var(--line)', 300: 'var(--line)',
+          400: 'var(--muted)', 500: 'var(--muted)', 600: 'var(--muted)', 700: 'var(--text)', 900: 'var(--text)',
         },
+        brand: {
+          50: 'var(--selected)', 200: 'var(--line)', 500: 'var(--accent)', 600: 'var(--accent)',
+          700: 'var(--accent-hover)', 800: 'var(--accent-text)',
+        },
+        red: { 50: 'var(--error-bg)', 200: 'var(--line)', 600: 'var(--error)', 700: 'var(--error)' },
+        green: { 600: 'var(--success)', 700: 'var(--success)' },
       },
     },
   },
   plugins: [],
-};
-
-export default config;
+} satisfies Config;

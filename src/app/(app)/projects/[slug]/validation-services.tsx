@@ -2,94 +2,71 @@
 
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import { Plus } from 'lucide-react';
 import { createValidationService, revokeValidationService } from '@/lib/actions';
+import { docs, validateExample } from '@/components/examples';
+import { Code } from '@/components/ui/code';
+import { Confirm, Credential, Dialog } from '@/components/ui/dialog';
+import { Button, Empty, Table } from '@/components/ui/primitives';
 
-interface Props {
-  projectId: string;
-  services: { id: string; name: string }[];
-}
-
-export default function ValidationServices({ projectId, services }: Props) {
+export default function ValidationServices({ projectId, services }: {
+  projectId: string; services: { id: string; name: string }[];
+}) {
   const router = useRouter();
-  const [name, setName] = useState('');
+  const [open, setOpen] = useState(false);
   const [token, setToken] = useState<string | null>(null);
+  const [revoking, setRevoking] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
+    if (!name) { setError('Enter a service name.'); return; }
     setBusy(true);
     setError('');
     try {
       const result = await createValidationService({ projectId, name });
+      setOpen(false);
       setToken(result.token);
-      setName('');
       router.refresh();
-    } catch {
-      setError('Could not create a validation service.');
-    } finally {
-      setBusy(false);
-    }
+    } catch { setError('Could not create a validation token.'); }
+    finally { setBusy(false); }
   }
 
-  async function revoke(id: string) {
-    if (!confirm('Revoke this validation service? Its token will stop working immediately.')) return;
-    setBusy(true);
-    setError('');
-    try {
-      await revokeValidationService(id);
-      router.refresh();
-    } catch {
-      setError('Could not revoke the validation service.');
-    } finally {
-      setBusy(false);
-    }
-  }
+  return <section className="panel">
+    <div className="panel-heading"><h2 className="section-title">Validation service tokens</h2>
+      <Button onClick={() => { setError(''); setOpen(true); }}><Plus size={14} aria-hidden /> Create service token</Button></div>
+    <p className="meta px-4 py-3">Application servers use these project-scoped tokens to validate customer API keys. Store them in server-side configuration.</p>
+    {error && !open && <p role="alert" className="error mx-4">{error}</p>}
+    {services.length > 0 ? <Table label="Validation service tokens" columns={['Service', 'Permission', 'Action']}>
+      {services.map((service) => <tr key={service.id}>
+        <td className="break-words font-medium">{service.name}</td>
+        <td className="meta">Validate keys in this project</td>
+        <td><Button tone="danger" onClick={() => { setError(''); setRevoking(service.id); }}>Revoke</Button></td>
+      </tr>)}
+    </Table> : <Empty>No service tokens issued.</Empty>}
+    <details className="border-t">
+      <summary className="breakdown-summary">Validation API example</summary>
+      <div className="space-y-3 px-4 pb-4"><Code name="POST /api/v1/validate" source={validateExample} />
+        <a href={`${docs}/api-validation.md`} className="meta underline">Service authentication guide</a></div>
+    </details>
 
-  return (
-    <section className="space-y-3 rounded-lg border bg-white p-4">
-      <h2 className="font-semibold text-gray-900">Validation Services</h2>
-      <p className="text-sm text-gray-600">Issue a token for an application server that validates keys in this project.</p>
-      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-      {token ? (
-        <div className="space-y-2 rounded-lg border border-brand-200 bg-brand-50 p-3">
-          <p className="text-sm font-medium">Copy this service token now. It is shown once.</p>
-          <code className="block break-all text-xs">{token}</code>
-          <button type="button" onClick={() => setToken(null)} className="text-sm text-brand-700">Done</button>
-        </div>
-      ) : (
-        <>
-          <form onSubmit={create} className="flex flex-wrap items-end gap-2">
-            <label className="text-xs font-medium text-gray-500">
-              Service name
-              <input
-                required
-                maxLength={100}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                className="mt-1 block rounded-lg border px-3 py-1.5 text-sm"
-              />
-            </label>
-            <button type="submit" disabled={busy || !name.trim()}
-              className="rounded-lg bg-brand-600 px-4 py-1.5 text-sm font-medium text-white disabled:opacity-50">
-              Create Service
-            </button>
-          </form>
-          {services.length > 0 && (
-            <ul className="divide-y border-t">
-              {services.map((service) => (
-                <li key={service.id} className="flex items-center justify-between gap-2 py-2 text-sm">
-                  <span className="break-all">{service.name}</span>
-                  <button type="button" onClick={() => void revoke(service.id)} disabled={busy}
-                    className="rounded border border-red-200 px-3 py-1 text-red-600 disabled:opacity-50">
-                    Revoke
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
-    </section>
-  );
+    <Dialog open={open} close={() => { if (!busy) setOpen(false); }} title="Create validation service token">
+      <form onSubmit={create} className="form-stack">
+        <label>Service name<input name="name" required maxLength={100} placeholder="Production validator" /></label>
+        {error && <p role="alert" className="error">{error}</p>}
+        <div className="flex justify-end"><Button type="submit" tone="primary" disabled={busy}>{busy ? 'Creating…' : 'Generate token'}</Button></div>
+      </form>
+    </Dialog>
+    <Confirm open={!!revoking} cancel={() => setRevoking(null)} title="Revoke service token" action="Revoke token" busy={busy}
+      confirm={async () => {
+        if (!revoking) return;
+        setBusy(true);
+        try { await revokeValidationService(revoking); router.refresh(); }
+        catch { setError('Could not revoke the service token.'); }
+        finally { setBusy(false); setRevoking(null); }
+      }}>The application using this token will immediately lose access to Relay’s validation endpoint.</Confirm>
+    {token && <Credential secret={token} label="Validation service token" done={() => setToken(null)} />}
+  </section>;
 }

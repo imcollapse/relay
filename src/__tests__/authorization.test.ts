@@ -7,13 +7,13 @@ import { prisma } from '../lib/db';
 import {
   createApiKey, createProject, deleteApiKey, deleteProject, getApiKeyUsage,
   getProject, getStats, listProjects, revokeApiKey, simulateUsage,
-  rotateApiKey, createValidationService, revokeValidationService, saveGatewayRoute, deleteGatewayRoute,
+  rotateApiKey, createValidationService, revokeValidationService, saveGatewayRoute, deleteGatewayRoute, updateProjectProfile,
 } from '../lib/actions';
 
 const db = vi.hoisted(() => ({
   account: { create: vi.fn() },
   validationService: { create: vi.fn(), updateMany: vi.fn() },
-  project: { create: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn(), count: vi.fn() },
+  project: { updateMany: vi.fn(), create: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn(), count: vi.fn() },
   apiKey: { create: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn(), count: vi.fn() },
   usageLog: { findMany: vi.fn(), aggregate: vi.fn(), count: vi.fn(), createMany: vi.fn() },
   $transaction: vi.fn(),
@@ -44,6 +44,7 @@ describe('server action authorization', () => {
     vi.mocked(getServerSession).mockResolvedValue(null);
     for (const call of [
       () => createProject({ name: 'Example' }), () => getProject(slug), listProjects,
+      () => updateProjectProfile(projectId, { name: 'No access' }),
       () => deleteProject(projectId), () => createApiKey({ projectId, name: 'Example' }),
       () => revokeApiKey(apiKeyId), () => deleteApiKey(apiKeyId),
       () => saveGatewayRoute(projectId, {
@@ -76,6 +77,14 @@ describe('server action authorization', () => {
     expect(db.project.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { slug, userId } }));
     await expect(deleteProject(projectId)).rejects.toThrow('Project not found');
     expect(db.project.deleteMany).toHaveBeenCalledWith({ where: { id: projectId, userId } });
+  });
+
+  it('applies project profile updates only to the resolved owner', async () => {
+    db.project.updateMany.mockResolvedValue({ count: 0 });
+    await expect(updateProjectProfile(projectId, { name: ' Updated project ' })).rejects.toThrow('Project not found');
+    expect(db.project.updateMany).toHaveBeenCalledWith({
+      where: { id: projectId, userId }, data: { name: 'Updated project', description: '' },
+    });
   });
 
   it('rejects cross-account key creation, revocation, and deletion', async () => {

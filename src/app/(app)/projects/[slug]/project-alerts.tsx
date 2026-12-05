@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { Pagination } from '@/components/ui/pagination';
 import { requireUserId } from '@/lib/auth';
 import { getProjectAlerts } from '@/lib/monitoring/alerts';
 import type { AnalyticsRange } from '@/lib/analytics/range';
@@ -16,7 +16,8 @@ export default async function ProjectAlerts({ projectId, slug, page, range }: {
   const url = `/projects/${slug}?range=${range}`;
   return (
     <section className="space-y-3 rounded-lg border bg-white p-4">
-      <h2 className="font-semibold text-gray-900">Gateway Alerts</h2>
+      <h2 className="section-title">Gateway alerts</h2>
+      <p className="meta">Traffic-driven signals. Alert history is retained for up to 30 days.</p>
       {!result ? <p role="alert" className="text-sm text-red-600">Alerts are temporarily unavailable.</p> : (
         <>
           <AlertSettings projectId={projectId} policy={result.policy} />
@@ -32,12 +33,9 @@ export default async function ProjectAlerts({ projectId, slug, page, range }: {
               ))}
             </ul>
           )}
-          {(page > 1 || result.hasNext) && (
-            <nav aria-label="Alert history pages" className="flex gap-3 text-sm text-brand-700">
-              {page > 1 && <Link href={`${url}&alertPage=${page - 1}`}>Previous</Link>}
-              {result.hasNext && <Link href={`${url}&alertPage=${page + 1}`}>Next</Link>}
-            </nav>
-          )}
+          <Pagination label="Alert history pages" page={page}
+            previous={page > 1 ? `${url}&alertPage=${page - 1}#monitoring` : null}
+            next={result.hasNext ? `${url}&alertPage=${page + 1}#monitoring` : null} />
         </>
       )}
     </section>

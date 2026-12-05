@@ -1,78 +1,48 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { requestedAnalyticsRange } from '@/lib/analytics/range';
-import AnalyticsPanel, { AnalyticsLoading } from '../analytics/panel';
+import { ArrowUpRight, Box, KeyRound, Plus } from 'lucide-react';
 import { listProjects, getStats } from '@/lib/actions';
+import { requestedAnalyticsRange } from '@/lib/analytics/range';
+import { Empty, Table } from '@/components/ui/primitives';
+import { docs } from '@/components/examples';
+import AnalyticsPanel, { AnalyticsLoading } from '../analytics/panel';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Overview' };
 
 export default async function DashboardPage({ searchParams }: { searchParams: { range?: string } }) {
   const range = requestedAnalyticsRange(searchParams.range);
   const [projects, stats] = await Promise.all([listProjects(), getStats()]);
 
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
-          <p className="mt-1 text-sm text-gray-500">Manage your projects and API keys.</p>
-        </div>
-        <Link
-          href="/projects/new"
-          className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
-        >
-          New Project
-        </Link>
-      </div>
-
-      {/* Stats */}
-      <div className="grid grid-cols-3 gap-4">
-        {[
-          { label: 'Projects', value: stats.projectCount },
-          { label: 'Total Keys', value: stats.keyCount },
-          { label: 'Active Keys', value: stats.activeKeyCount },
-        ].map((stat) => (
-          <div key={stat.label} className="rounded-lg border bg-white p-4">
-            <p className="text-xs font-medium text-gray-500">{stat.label}</p>
-            <p className="mt-1 text-2xl font-bold text-gray-900">{stat.value.toLocaleString()}</p>
-          </div>
-        ))}
-      </div>
-
-      <Suspense key={range} fallback={<AnalyticsLoading />}>
-        <AnalyticsPanel range={range} path="/dashboard" />
-      </Suspense>
-
-      {/* Project list */}
-      {projects.length === 0 ? (
-        <div className="rounded-lg border-2 border-dashed border-gray-300 p-12 text-center">
-          <h3 className="text-lg font-semibold text-gray-700">No projects yet</h3>
-          <p className="mt-2 text-sm text-gray-500">Create a project to start managing API keys.</p>
-          <Link
-            href="/projects/new"
-            className="mt-4 inline-block rounded-lg bg-brand-600 px-6 py-2 text-sm font-medium text-white hover:bg-brand-700"
-          >
-            Create Project
-          </Link>
-        </div>
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2">
-          {projects.map((project) => (
-            <Link key={project.id} href={`/projects/${project.slug}`}>
-              <div className="rounded-lg border bg-white p-5 transition-shadow hover:shadow-md">
-                <h2 className="font-semibold text-gray-900">{project.name}</h2>
-                {project.description && (
-                  <p className="mt-1 text-sm text-gray-500 line-clamp-1">{project.description}</p>
-                )}
-                <div className="mt-3 flex items-center gap-4 text-xs text-gray-400">
-                  <span>{project._count.apiKeys} keys</span>
-                  <span>{new Date(project.updatedAt).toLocaleDateString()}</span>
-                </div>
-              </div>
-            </Link>
-          ))}
-        </div>
-      )}
+  return <div className="space-y-5">
+    <div className="workbench-head">
+      <div><h1 className="page-title">Overview</h1><p className="meta mt-2">API traffic and project activity across your workspace.</p></div>
+      <Link href="/projects/new" className="btn btn-primary"><Plus size={15} aria-hidden /> New project</Link>
     </div>
-  );
+    <div className="overview-summary">
+      <span><Box size={15} aria-hidden /> <strong>{stats.projectCount}</strong> Projects</span>
+      <span><KeyRound size={15} aria-hidden /> <strong>{stats.activeKeyCount}</strong> Active API keys</span>
+      <span><strong>{stats.keyCount}</strong> Total API keys</span>
+    </div>
+    <Suspense key={range} fallback={<AnalyticsLoading />}>
+      <AnalyticsPanel range={range} path="/dashboard" />
+    </Suspense>
+    <section className="panel">
+      <div className="panel-heading"><h2 className="section-title">Projects</h2><span className="meta">Recently updated</span></div>
+      {projects.length === 0 ? <div className="p-4">
+        <p className="mb-2 font-medium">Create your first project</p>
+        <p className="meta mb-3">Issue a scoped API key, validate it from your service, then map a gateway route to begin collecting traffic.</p>
+        <div className="flex flex-wrap gap-2"><Link href="/projects/new" className="btn btn-primary">Create project</Link>
+          <a href={`${docs}/api-validation.md`} className="btn">Integration guide <ArrowUpRight size={14} aria-hidden /></a></div>
+      </div> : <Table label="Project activity" columns={['Project', 'API keys', 'Last updated']}>
+        {projects.map((project) => <tr key={project.id}>
+          <td className="min-w-[130px] break-words"><Link className="font-semibold hover:underline" href={`/projects/${project.slug}`}>{project.name}</Link>
+            {project.description && <p className="meta mt-1 line-clamp-1">{project.description}</p>}</td>
+          <td className="metric">{project._count.apiKeys}</td>
+          <td className="meta whitespace-nowrap">{project.updatedAt.toISOString().slice(0, 10)} UTC</td>
+        </tr>)}
+      </Table>}
+    </section>
+    {projects.length > 0 && <Empty>Project alerts are evaluated as gateway traffic arrives. Open a project to manage thresholds and review history.</Empty>}
+  </div>;
 }
